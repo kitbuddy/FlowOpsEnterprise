@@ -2275,3 +2275,25 @@ git add .github/workflows/ci.yml docs/COMMAND_HISTORY.md && git diff --cached --
 
 Result: the commit and push completed successfully; its SHA and hosted CI
 result are reported in the completion handoff.
+
+**GitHub Actions verification (GitHub API evidence, not a terminal command,
+2026-12-17):** FlowOps CI run **30**
+([49978462194](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/49978462194))
+completed successfully for commit `728fa09bc4b39423f61ef0516c7ae2ef3e2497e9`.
+Backend, frontend, workflow validation, Compose integration, and image build
+and scan all passed. Both Docker image builds succeeded, Trivy passed for both
+images, and both SARIF results were uploaded. Dependency review was skipped as
+expected for a push event. No jobs failed.
+
+**Executed (verbatim, 2026-12-17):** committed and pushed the final command
+history record for the hosted CI verification.
+
+Working directory: repository root.
+
+```sh
+git add docs/COMMAND_HISTORY.md && git diff --cached --check && git commit -m "Record successful main CI verification" -m "Document Compose integration, Docker image builds, and Trivy scans passing after the Dependabot and severity-filter updates." -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" && git push origin main
+```
+
+Result: the history update was committed and pushed successfully; the final
+`main` SHA and resulting workflow status are reported in the completion
+handoff.
