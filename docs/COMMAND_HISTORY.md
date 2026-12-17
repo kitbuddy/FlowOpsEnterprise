@@ -2441,13 +2441,15 @@ Result: `git diff --check` passed; only `docs/COMMAND_HISTORY.md` is modified
 
 ### Step 23 CI and Dependabot remediation
 
-**Root cause:** CI run [49971965836](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/49971965836)
-showed `ERR_HTTP_HEADERS_SENT` after the realtime test suite. Its `after` hook
-started disconnecting Socket.IO clients, closing both adapter-backed servers,
-and closing the JWKS HTTP server concurrently. This did not wait for client
-disconnect processing before shutting down the HTTP dependencies. The teardown
-now awaits every client disconnect, closes both Socket.IO servers/adapters,
-then closes both HTTP servers and the JWKS server.
+**Root cause:** the invalid-token Socket.IO test used Engine.IO's default
+HTTP long-polling transport. After the handshake was rejected, Engine.IO could
+still attempt a polling response write after the response headers had already
+been sent. A traced full-suite reproduction identified
+`engine.io/build/transports/polling.js` `Polling.doWrite`/`writeHead` as the
+source of `ERR_HTTP_HEADERS_SENT`. The test now uses WebSocket transport for
+this rejected-auth case (as the origin-rejection case already did). Teardown
+also explicitly awaits client disconnects, closes both Socket.IO servers and
+Redis adapters, and then closes the HTTP and JWKS servers.
 
 The backend Dependabot policy now ignores **version-update semver-major**
 updates for Express, retaining Express 4. The rule is scoped to version
@@ -2517,6 +2519,57 @@ cd backend && for run in 1 2 3 4 5; do printf '\nRedis-enabled realtime integrat
 ```
 
 Result: all five runs passed; each run reported four tests, zero failures,
+zero skips, and zero cancellations.
+
+**Executed (verbatim, 2026-12-17):** stressed the complete backend suite
+with realtime integration enabled. The first four iterations passed; the
+fifth reproduced the delayed polling response error.
+
+Working directory: `backend`.
+
+```sh
+cd backend && for run in 1 2 3 4 5; do printf '\nFull Redis-enabled backend run %s/5\n' "$run"; RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 npm test > /tmp/flowops-backend-test-$run.log 2>&1 || { tail -n 50 /tmp/flowops-backend-test-$run.log; exit 1; }; tail -n 8 /tmp/flowops-backend-test-$run.log; done
+```
+
+Result: iteration 5 failed with 68 passing and one failing test; the async
+`ERR_HTTP_HEADERS_SENT` occurred after the Socket.IO suite's assertions had
+passed.
+
+**Executed (verbatim, 2026-12-17):** reran the full suite with
+`--trace-uncaught`; iteration 9 reproduced the failure.
+
+Working directory: `backend`.
+
+```sh
+cd backend && for run in 1 2 3 4 5 6 7 8 9 10; do printf '\nTraced full Redis-enabled run %s/10\n' "$run"; NODE_OPTIONS=--trace-uncaught RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 npm test > /tmp/flowops-backend-trace-$run.log 2>&1 || { grep -n -B 15 -A 35 -E 'ERR_HTTP_HEADERS_SENT|not ok|Test hook|Cannot write headers' /tmp/flowops-backend-trace-$run.log; exit 1; }; done
+```
+
+Result: iteration 9 failed. `--trace-uncaught` alone did not expose a useful
+origin stack, so a temporary `uncaughtExceptionMonitor` diagnostic was added
+for the next reproduction and removed after identifying the transport.
+
+**Executed (verbatim, 2026-12-17):** temporarily captured the uncaught
+exception stack and repeated the full Redis-enabled test suite.
+
+Working directory: `backend`.
+
+```sh
+cd backend && for run in 1 2 3 4 5 6 7 8 9 10; do printf '\nTraced realtime suite stress %s/10\n' "$run"; RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 npm test > /tmp/flowops-backend-monitor-$run.log 2>&1 || { grep -n -B 5 -A 30 -E 'Realtime test uncaught|ERR_HTTP_HEADERS_SENT|not ok|Test hook' /tmp/flowops-backend-monitor-$run.log; exit 1; }; done
+```
+
+Result: iteration 6 identified Engine.IO polling's `Polling.doWrite` call to
+`ServerResponse.writeHead` as the error source.
+
+**Executed (verbatim, 2026-12-17):** ran the final full-suite stress test
+after forcing WebSocket transport for the rejected-auth client.
+
+Working directory: `backend`.
+
+```sh
+cd backend && for run in 1 2 3 4 5 6 7 8 9 10; do printf '\nFull Redis-enabled backend run %s/10\n' "$run"; RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 npm test > /tmp/flowops-backend-fixed-$run.log 2>&1 || { tail -n 60 /tmp/flowops-backend-fixed-$run.log; exit 1; }; tail -n 8 /tmp/flowops-backend-fixed-$run.log; done
+```
+
+Result: all ten full-suite runs passed, each with 68 tests, zero failures,
 zero skips, and zero cancellations.
 
 **Executed (verbatim, 2026-12-17):** ran backend lint, build, and the standard

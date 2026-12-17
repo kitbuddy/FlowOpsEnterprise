@@ -165,7 +165,8 @@ describe("RequestSocketServer Redis adapter", { skip: !integrationEnabled }, () 
     const client = createSocketClient(addressUrl(firstHttpServer), {
       autoConnect: false,
       reconnection: false,
-      auth: { token: "invalid-token" }
+      auth: { token: "invalid-token" },
+      transports: ["websocket"]
     });
     clients.push(client);
     const error = new Promise<Error>((resolve) => client.once("connect_error", resolve));
