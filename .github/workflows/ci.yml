@@ -106,6 +106,12 @@ jobs:
           docker compose exec -T api node dist/migrations/run.js
           docker compose exec -T api node dist/migrations/run.js
 
+      - name: Provision isolated performance-test identities
+        run: sh scripts/provision-keycloak-test-users.sh
+
+      - name: Run k6 performance smoke test
+        run: docker compose --profile performance run --rm -e K6_VUS=1 -e K6_ITERATIONS_PER_VU=1 k6 run /performance/workflow.js
+
       - name: Run contract, authentication, and realtime integration tests
         env:
           REDIS_URL: redis://localhost:6379

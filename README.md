@@ -210,6 +210,28 @@ cache hits/misses, rate-limit decisions, and circuit-breaker state.
 503 when YugabyteDB is unavailable and reports Redis as degraded without
 blocking readiness because Redis is optional for API reads.
 
+## Performance and load testing
+
+Grafana k6 scenarios are in `performance/k6` and run as a one-off container
+against the local Compose API. Initialize local credentials, start Compose,
+apply migrations, and provision the Keycloak test roles using the setup steps
+above. Then run the 1-VU smoke and 10-VU baseline in order:
+
+```sh
+docker compose --profile performance run --rm -e K6_VUS=1 -e K6_ITERATIONS_PER_VU=1 k6 run /performance/workflow.js
+docker compose --profile performance run --rm -e K6_VUS=10 -e K6_ITERATIONS_PER_VU=1 k6 run /performance/workflow.js
+```
+
+The authenticated workflow covers request listing, creation, approval/rejection,
+filtering/search, and repeated/unique cache-query candidates. It records
+`429` separately and preserves the configured Redis token-bucket limiter.
+Load profiles up to 200 VUs are manual and must be increased gradually after
+checking host resources and service health. See
+[`docs/PERFORMANCE_TESTING.md`](docs/PERFORMANCE_TESTING.md) for scenario
+configuration, a bounded rate-limit test, observability queries, constraints,
+and how to record actual results. Local measurements are not production
+capacity claims.
+
 Kafka uses `KAFKA_BROKERS` (default `kafka:9092`) and
 `KAFKA_REQUESTS_TOPIC` (default `flowops.request-events`). Outbox polling and
 retry behavior can be tuned with `OUTBOX_POLL_INTERVAL_MS`,

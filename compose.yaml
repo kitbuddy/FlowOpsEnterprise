@@ -11,7 +11,7 @@ services:
       PGDATABASE: yugabyte
       REDIS_URL: redis://redis:6379
       REQUEST_LIST_CACHE_TTL_SECONDS: 60
-      API_RATE_LIMIT_PER_MINUTE: 100
+      API_RATE_LIMIT_PER_MINUTE: ${API_RATE_LIMIT_PER_MINUTE:-100}
       API_RATE_LIMIT_FAILURE_MODE: open
       DB_CIRCUIT_FAILURE_THRESHOLD: 5
       DB_CIRCUIT_EXECUTION_TIMEOUT_MS: 3000
@@ -120,6 +120,29 @@ services:
     depends_on:
       prometheus:
         condition: service_started
+
+  k6:
+    image: grafana/k6:0.54.0
+    profiles: ["performance"]
+    entrypoint: ["k6"]
+    command: ["run", "/performance/workflow.js"]
+    environment:
+      API_BASE_URL: http://api:3000
+      KEYCLOAK_TOKEN_URL: http://keycloak:8080/realms/flowops/protocol/openid-connect/token
+      KEYCLOAK_CLIENT_ID: flowops-angular
+      API_RATE_LIMIT_PER_MINUTE: ${API_RATE_LIMIT_PER_MINUTE:-100}
+      FLOWOPS_EMPLOYEE_USERNAME: ${FLOWOPS_EMPLOYEE_USERNAME:?Run scripts/init-local-development.sh first}
+      FLOWOPS_EMPLOYEE_PASSWORD: ${FLOWOPS_EMPLOYEE_PASSWORD:?Run scripts/init-local-development.sh first}
+      FLOWOPS_APPROVER_USERNAME: ${FLOWOPS_APPROVER_USERNAME:?Run scripts/init-local-development.sh first}
+      FLOWOPS_APPROVER_PASSWORD: ${FLOWOPS_APPROVER_PASSWORD:?Run scripts/init-local-development.sh first}
+      TEST_RUN_ID: ${TEST_RUN_ID:-}
+    volumes:
+      - ./performance/k6:/performance:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
 
   jaeger:
     image: jaegertracing/all-in-one:1.64.0

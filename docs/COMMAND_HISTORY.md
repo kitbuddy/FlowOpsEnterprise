@@ -2729,3 +2729,334 @@ git status --short --branch
 
 Result: the history update was committed and pushed to `main`; the resulting
 commit and its GitHub Actions verification are recorded in the task handoff.
+
+### Step 24 Grafana k6 performance testing
+
+**Executed (verbatim, 2026-12-17):** confirmed the starting branch and clean
+working tree before implementing performance testing.
+
+Working directory: repository root.
+
+```sh
+git status --short --branch && git log -1 --oneline
+```
+
+Result: clean `main` at `eac4d190` (`Document Step 23 verification results`).
+
+**Executed (verbatim, 2026-12-17):** checked local k6 availability and host /
+Docker resources.
+
+Working directory: repository root.
+
+```sh
+command -v k6 || true; docker compose version; docker info --format '{{.ServerVersion}}' 2>/dev/null || true; nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || true; sysctl -n hw.memsize 2>/dev/null || true
+```
+
+Result: k6 was not installed on the host; Docker Engine reported `29.1.2`,
+Compose `v2.40.3-desktop.1`, host CPU count `8`, and host memory
+`17179869184` bytes (16 GiB).
+
+**Executed (verbatim, 2026-12-17):** verified the running Compose stack and
+whether the Angular Keycloak client permits the existing test-user flow.
+
+Working directory: repository root.
+
+```sh
+docker compose ps --format json | jq -r '.[] | [.Service,.State,.Health] | @tsv' 2>/dev/null || docker compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'; python3 -c 'import json; d=json.load(open("keycloak/flowops-realm.json")); print([(c.get("clientId"), c.get("publicClient"), c.get("directAccessGrantsEnabled")) for c in d.get("clients",[])])'
+```
+
+Result: all required services were running and API, Redis, YugabyteDB, Kafka,
+and Keycloak health checks were healthy. The `flowops-angular` client is public
+and has direct access grants enabled; no credentials were read or printed.
+
+**Executed (verbatim, 2026-12-17):** validated Compose before and after adding
+the k6 service, and checked whether its pinned image was already present.
+
+Working directory: repository root.
+
+```sh
+docker compose config --quiet
+docker image inspect grafana/k6:0.54.0 --format '{{.Id}}' 2>/dev/null || true
+```
+
+Result: Compose validation passed. The k6 image was not cached before download.
+
+**Executed (verbatim, 2026-12-17):** checked whitespace and initial change
+scope.
+
+Working directory: repository root.
+
+```sh
+git diff --check && git status --short && git diff --stat
+```
+
+Result: no whitespace errors; the implementation was limited to the planned
+Compose, CI, README, performance scripts, and performance documentation.
+
+**Executed (verbatim, 2026-12-17):** downloaded the pinned Grafana k6 image.
+
+Working directory: repository root.
+
+```sh
+docker pull grafana/k6:0.54.0
+```
+
+Result: pull succeeded; image digest
+`sha256:1f40432b1cbe7234e977f96c362c9bc550a2d2b583d014dd8669fe40d3e9e755`.
+
+**Executed (verbatim, 2026-12-17):** ran backend lint, build, and the
+standard regression suite.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend run lint && npm --prefix backend run build && npm --prefix backend test
+```
+
+Result: lint and build passed; 64 tests passed, zero failed or skipped.
+
+**Executed (verbatim, 2026-12-17):** clean-installed and verified the Angular
+frontend without changing its dependency manifest or lockfile.
+
+Working directory: repository root.
+
+```sh
+npm ci --prefix frontend && npm --prefix frontend run lint && npm --prefix frontend run build && npm --prefix frontend test
+```
+
+Result: clean install, lint, and build passed; all 24 frontend tests passed.
+`npm ci` reported 18 moderate audit findings and install-script notices; no
+dependency changes or audit bypasses were made.
+
+**Executed (verbatim, 2026-12-17):** applied pending migrations and provisioned
+the local Keycloak EMPLOYEE, APPROVER, and ADMIN accounts using the existing
+ignored credential files.
+
+Working directory: repository root.
+
+```sh
+docker compose exec -T api node dist/migrations/run.js && sh scripts/provision-keycloak-test-users.sh
+```
+
+Result: migrations were already applied; test identities were provisioned.
+The provisioning script did not print credential values.
+
+**Executed (verbatim, 2026-12-17):** made the first k6 smoke attempt.
+
+Working directory: repository root.
+
+```sh
+docker compose --profile performance run --rm -e K6_VUS=1 -e K6_ITERATIONS_PER_VU=1 k6 run /performance/workflow.js
+```
+
+Result: runner startup succeeded, but setup failed because k6 0.54.0 has no
+global `URL`; no API requests were made. The local-target guard was changed to
+parse the restricted local URL host without that global.
+
+**Executed (verbatim, 2026-12-17):** reran smoke after fixing URL parsing.
+
+Working directory: repository root.
+
+```sh
+docker compose --profile performance run --rm -e K6_VUS=1 -e K6_ITERATIONS_PER_VU=1 k6 run /performance/workflow.js
+```
+
+Result: the API served the workflow, but the test failed its six correlation
+ID checks because k6 normalizes response-header names. API status and request
+business checks passed; the check was corrected to find headers
+case-insensitively.
+
+**Executed (verbatim, 2026-12-17):** verified the corrected 1-VU smoke
+scenario.
+
+Working directory: repository root.
+
+```sh
+docker compose --profile performance run --rm -e K6_VUS=1 -e K6_ITERATIONS_PER_VU=1 k6 run /performance/workflow.js
+```
+
+Result: all 20 business checks passed, six API requests completed with zero
+unexpected errors and zero `429`s. The API-tagged P95 was `15.96 ms` and max
+`16.88 ms`; candidate cached/unique-search timings were `3.15 ms`/`2.94 ms`.
+
+**Executed (verbatim, 2026-12-17):** ran the 10-VU baseline only after smoke
+passed.
+
+Working directory: repository root.
+
+```sh
+docker compose --profile performance run --rm -e K6_VUS=10 -e K6_ITERATIONS_PER_VU=1 k6 run /performance/workflow.js
+```
+
+Result: all 10 workflows completed and all 200 business checks passed over 60
+API requests. There were zero unexpected errors and zero `429`s. API-tagged
+P95 was `100.96 ms`, max `112.87 ms`; candidate cached/unique-search P95s were
+`14.65 ms`/`13.65 ms`.
+
+**Executed (verbatim, 2026-12-17):** inspected service health and resource
+headroom before increasing load.
+
+Working directory: repository root.
+
+```sh
+docker compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}' && docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}'
+```
+
+Result: services remained healthy/running. Host Docker resource reporting
+showed the stack below the available host capacity; this was a one-time
+pre-load snapshot, not a peak measurement.
+
+**Executed (verbatim, 2026-12-17):** performed the first controlled 50-VU
+load profile after smoke and baseline passed.
+
+Working directory: repository root.
+
+```sh
+docker compose --profile performance run --rm -e K6_VUS=50 -e K6_ITERATIONS_PER_VU=1 k6 run /performance/workflow.js
+```
+
+Result: 50 iterations started; the API-tagged P95 was `235.64 ms`, max
+`241.26 ms`, with zero unexpected HTTP and business errors. The configured
+100-per-minute per-IP limiter returned 50 `429`s out of 134 API requests
+(37.31%); the workflows did not complete, so higher load was stopped rather
+than treating rate-limited traffic as capacity. The 100- and 200-VU profiles
+were not run.
+
+**Executed (verbatim, 2026-12-17):** captured post-load container state and
+the exposed cache / Kafka metrics.
+
+Working directory: repository root.
+
+```sh
+docker compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}' && docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}'
+curl --fail --silent --show-error --get 'http://localhost:9090/api/v1/query' --data-urlencode 'query=flowops_request_list_cache_total' | jq -r '.data.result[] | [.metric.outcome, .value[1]] | @tsv'; curl --fail --silent --show-error --get 'http://localhost:9090/api/v1/query' --data-urlencode 'query=flowops_kafka_consumer_lag' | jq -r '.data.result[] | [.metric.group, .metric.topic, .metric.partition, .value[1]] | @tsv'
+```
+
+Result: API, Redis, YugabyteDB, Kafka, and Keycloak remained healthy. The
+post-load (not peak) snapshot showed API `3.71%` CPU / `70.89 MiB`,
+YugabyteDB `5.38%` / `287.6 MiB`, and Kafka `4.08%` / `787 MiB`. Prometheus
+showed cumulative cache counts of 65 misses / 20 hits and Kafka lag `0` for
+partition 0; cache counters included earlier local traffic.
+
+**Executed (verbatim, 2026-12-17):** tested the existing rate-limit policy
+with its normal capacity after allowing the token bucket to refill.
+
+Working directory: repository root.
+
+```sh
+sleep 65 && docker compose --profile performance run --rm k6 run /performance/rate-limit.js
+```
+
+Result: all 210 checks passed for 110 authenticated API requests; 100 were
+admitted, 10 returned `429` with positive `Retry-After`, and unexpected HTTP
+errors were zero. No rate limiting or authentication controls were disabled.
+
+**Executed (verbatim, 2026-12-17):** measured a single isolated workflow's
+Redis cache counter delta across a Prometheus scrape.
+
+Working directory: repository root.
+
+```sh
+curl --fail --silent --show-error --get 'http://localhost:9090/api/v1/query' --data-urlencode 'query=flowops_request_list_cache_total' | jq -r '.data.result[] | [.metric.outcome, .value[1]] | @tsv'
+sleep 65 && docker compose --profile performance run --rm -e K6_VUS=1 -e K6_ITERATIONS_PER_VU=1 k6 run /performance/workflow.js
+sleep 16 && curl --fail --silent --show-error --get 'http://localhost:9090/api/v1/query' --data-urlencode 'query=flowops_request_list_cache_total' | jq -r '.data.result[] | [.metric.outcome, .value[1]] | @tsv'
+```
+
+Result: counters advanced from 119 hits / 66 misses to 120 hits / 69 misses:
+one hit and three misses for the isolated workflow. This is a counter delta,
+not a statistically meaningful cache-hit-rate benchmark. The smoke workflow
+passed with zero `429`s.
+
+**Executed (verbatim, 2026-12-17):** queried Jaeger for operations and
+PostgreSQL child spans under request-list traces.
+
+Working directory: repository root.
+
+```sh
+curl --fail --silent --show-error 'http://localhost:16686/api/services' | jq -r '.data[]' && curl --fail --silent --show-error --get 'http://localhost:16686/api/operations' --data-urlencode 'service=flowops-api' | jq -r '.data[] | .name'
+curl --fail --silent --show-error --get 'http://localhost:16686/api/traces' --data-urlencode 'service=flowops-api' --data-urlencode 'operation=GET /api/requests' --data-urlencode 'limit=100' | jq '[.data[].spans[] | select(.operationName | startswith("pg.query:")) | (.duration / 1000)] | sort | {count:length, min_ms:.[0], p95_ms:.[((length * 0.95 | floor) - 1)], max_ms:.[-1]}'
+```
+
+Result: two PostgreSQL query spans were present, with durations `0.833 ms`
+and `1.585 ms`. The inline percentile index is not meaningful for a
+two-sample set, so no database P95 is reported. The spans were not isolated
+by test run; they are diagnostic observations only.
+
+**Executed (verbatim, 2026-12-17):** reran all backend regression tests with
+the Redis-enabled Socket.IO integration suite.
+
+Working directory: repository root.
+
+```sh
+RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 npm --prefix backend test
+```
+
+Result: 68 tests passed; zero failed, skipped, or cancelled.
+
+**Executed (verbatim, 2026-12-17):** checked final Compose health, ignored
+test-generated Angular cache artifacts, and validated the final diff.
+
+Working directory: repository root.
+
+```sh
+docker compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'
+git restore -- frontend/.angular/cache/21.2.33/flowops-web/angular-compiler.db-lock frontend/.angular/cache/21.2.33/flowops-web/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/results.json && git status --short --branch
+git diff --check && git status --short --branch && docker compose config --quiet
+git diff --check && git diff -- .github/workflows/ci.yml compose.yaml README.md && git status --short
+```
+
+Result: test-generated cache changes were restored because the worktree was
+clean before testing; application dependencies and lockfiles remained
+unchanged. Compose validation and `git diff --check` passed. The k6 scripts,
+performance guide, README, Compose service, and CI smoke step are the intended
+changes. GitHub-hosted CI verification follows the commit push.
+
+**Executed (verbatim, 2026-12-17):** reran smoke after adding token refresh
+for longer scenarios and making every k6 check a CI threshold.
+
+Working directory: repository root.
+
+```sh
+docker compose --profile performance run --rm -e K6_VUS=1 -e K6_ITERATIONS_PER_VU=1 k6 run /performance/workflow.js
+```
+
+Result: all 20 checks passed; six API requests completed with zero unexpected
+errors and zero `429`s. Final-smoke API P95 was `17.93 ms`, max `18.32 ms`;
+cached/unique-search candidate timings were `1.32 ms`/`4.82 ms`.
+
+**Executed (verbatim, 2026-12-17):** reran the dedicated rate-limit scenario
+after adding a global all-checks threshold.
+
+Working directory: repository root.
+
+```sh
+sleep 65 && docker compose --profile performance run --rm k6 run /performance/rate-limit.js
+```
+
+Result: all 210 checks passed; 110 API requests produced 100 admitted
+responses, 10 `429`s with positive `Retry-After`, and zero unexpected errors.
+
+**Executed (verbatim, 2026-12-17):** performed the final whitespace, worktree,
+and Compose configuration checks.
+
+Working directory: repository root.
+
+```sh
+git diff --check && git status --short --branch && docker compose config --quiet
+```
+
+Result: `git diff --check` and Compose validation passed; only the planned
+CI, Compose, README, performance script, performance guide, and this history
+file are modified or untracked.
+
+**Executed (verbatim, 2026-12-17):** staged, validated, committed, and pushed
+the Step 24 implementation to `main`.
+
+Working directory: repository root.
+
+```sh
+git add .github/workflows/ci.yml README.md compose.yaml docs/PERFORMANCE_TESTING.md docs/COMMAND_HISTORY.md performance/k6/workflow.js performance/k6/rate-limit.js && git diff --cached --check && git commit -m "Add Grafana k6 performance testing" -m "Introduce authenticated local performance and rate-limit scenarios, CI smoke coverage, and measured results documentation." -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" && git push origin main && git status --short --branch
+```
+
+Result: the implementation was pushed to `main`; the resulting commit’s
+GitHub-hosted CI result is checked separately and reported in the handoff.
