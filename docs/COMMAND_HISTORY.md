@@ -1732,3 +1732,341 @@ git add docs/COMMAND_HISTORY.md && git diff --cached --check && git commit -m "R
 ```
 
 Result: the command-history update was committed and pushed to `main`.
+
+### Dependabot Angular-major investigation and policy
+
+**GitHub Actions investigation (GitHub API evidence, not a terminal command,
+2026-12-17):** FlowOps CI run **23** (`49971961766`) failed for Dependabot PR
+[#15](https://github.com/kitbuddy/FlowOpsEnterprise/pull/15), branch
+`dependabot/npm_and_yarn/frontend/angular/build-22.3.1`, head SHA
+`90505d1852c40e4665d80ce19a184ea6ba296bf4`. The failed job was **Frontend**,
+step **Install locked dependencies** (`npm ci --prefix frontend`). Its log
+reported `ERESOLVE`: `@angular/build@22.3.1` requires peer
+`@angular/compiler@^22.0.0`, but the frontend root and compiler CLI resolve
+`@angular/compiler@21.2.27`. Lint, build, and frontend tests were skipped after
+the install failure; the backend and workflow-validation jobs passed.
+
+This is a Dependabot pull request, not a `main` failure. The `main` manifest at
+`700ff40beaafa2495192a64280fbffcf625541b5` retains Angular framework/compiler
+packages at `21.2.27`, `@angular/build` and `@angular/cli` at `21.2.33`, and
+`angular-eslint` at `21.4.0`.
+
+Other open Angular major-version PRs identified in the same Actions batch:
+
+| PR | Proposed change | Head SHA | Actions run | Finding |
+|---|---|---|---|---|
+| [#6](https://github.com/kitbuddy/FlowOpsEnterprise/pull/6) | `@angular/common` 21.2.27 → 22.3.3 | `8b3e40b499e2214b831e19b7bb2c000146f79ba6` | 25 / `49971967689` | Failed |
+| [#14](https://github.com/kitbuddy/FlowOpsEnterprise/pull/14) | `@angular/platform-browser` 21.2.27 → 22.3.3 | `02f666054f04f221973d240c801190e524006fd0` | 22 / `49971952045` | Failed |
+| [#15](https://github.com/kitbuddy/FlowOpsEnterprise/pull/15) | `@angular/build` 21.2.33 → 22.3.1 | `90505d1852c40e4665d80ce19a184ea6ba296bf4` | 23 / `49971961766` | Failed on Angular compiler peer dependency |
+
+Review of all **16 open Dependabot PRs** at the time:
+
+| PR | Proposed update |
+|---|---|
+| #1 | `actions/setup-node` 4 → 7 |
+| #2 | `actions/checkout` 4 → 7 |
+| #3 | `actions/dependency-review-action` 4 → 5 |
+| #4 | `aquasecurity/trivy-action` 0.28.0 → 0.36.0 |
+| #5 | `actions/setup-go` 5 → 7 |
+| #6 | `@angular/common` 21.2.27 → 22.3.3 |
+| #7 | `@opentelemetry/instrumentation-pg` 0.76.0 → 0.79.1 |
+| #8 | `@opentelemetry/sdk-node` 0.223.3 → 0.302.0 |
+| #9 | backend `@types/node` 22.20.8 → 26.6.12 |
+| #10 | frontend `vitest` 4.1.12 → 5.1.2 |
+| #11 | `@opentelemetry/instrumentation-express` 0.71.1 → 0.74.1 |
+| #12 | frontend `jsdom` 26.1.0 → 31.3.0 |
+| #13 | `@opentelemetry/instrumentation-http` 0.223.3 → 0.302.0 |
+| #14 | `@angular/platform-browser` 21.2.27 → 22.3.3 |
+| #15 | `@angular/build` 21.2.33 → 22.3.1 |
+| #16 | frontend `zone.js` 0.15.1 → 0.16.4; Angular 21.2.27's recorded peer range accepts `~0.16.0`, so this is not the Angular 22 conflict |
+
+The Angular PRs are incompatible with the verified Angular 21 toolchain and
+were not merged. The remaining PRs update unrelated runtime, test, or GitHub
+Actions dependencies, except #16 which updates Angular's zone.js runtime and
+should be checked through its own CI before merge.
+
+**Executed (verbatim, 2026-12-17):** confirmed the local branch, current HEAD,
+and initial whitespace status before editing Dependabot configuration.
+
+Working directory: repository root.
+
+```sh
+git status --short --branch && git rev-parse HEAD && git diff --check
+```
+
+Result: branch `main`, HEAD `700ff40beaafa2495192a64280fbffcf625541b5`,
+`.github/dependabot.yml` was modified by the policy edit, and no whitespace
+errors were reported.
+
+**Executed (verbatim, 2026-12-17):** attempted YAML validation with an option
+not supported by the installed Ruby 2.6 YAML API.
+
+Working directory: repository root.
+
+```sh
+ruby -e 'require "yaml"; YAML.load_file(".github/dependabot.yml", aliases: false); puts "Dependabot YAML parses successfully"'
+```
+
+Result: validation command failed with `ArgumentError: unknown keyword:
+aliases`. This was a Ruby 2.6 command/API compatibility issue, not a YAML
+syntax error; the check was rerun without that keyword.
+
+**Executed (verbatim, 2026-12-17):** parsed the Dependabot configuration using
+the installed Ruby YAML parser.
+
+Working directory: repository root.
+
+```sh
+ruby -e 'require "yaml"; YAML.load_file(".github/dependabot.yml"); puts "Dependabot YAML parses successfully"'
+```
+
+Result: `Dependabot YAML parses successfully`.
+
+**Executed (verbatim, 2026-12-17):** reviewed the Dependabot configuration
+change and checked for whitespace errors.
+
+Working directory: repository root.
+
+```sh
+git diff -- .github/dependabot.yml && git diff --check
+```
+
+Result: the frontend npm update configuration groups Angular, Angular ESLint,
+and zone.js minor/patch version updates and security updates separately,
+ignores their semver-major updates, and leaves backend npm and GitHub Actions
+rules unchanged. `git diff --check` passed.
+
+**Executed (verbatim, 2026-12-17):** performed the final YAML parse,
+whitespace check, and worktree review after updating this history.
+
+Working directory: repository root.
+
+```sh
+ruby -e 'require "yaml"; YAML.load_file(".github/dependabot.yml"); puts "Dependabot YAML parses successfully"' && git diff --check && git status --short --branch
+```
+
+Result: YAML parsing and whitespace checks passed. The worktree contains only
+the intended changes to `.github/dependabot.yml` and this command-history
+document on branch `main`.
+
+### Dependabot policy completion, Angular PR closures, and CI repair
+
+**Executed (verbatim, 2026-12-17):** checked repository state and compared the
+local branch against the GitHub `main` branch.
+
+Working directory: repository root.
+
+```sh
+git status --short --branch && git rev-parse HEAD && git remote -v
+git fetch origin main && printf 'local: ' && git rev-parse HEAD && printf 'remote: ' && git rev-parse origin/main && git status --short --branch
+```
+
+Result: local and remote `main` both pointed to
+`700ff40beaafa2495192a64280fbffcf625541b5`; the Dependabot and command-history
+changes from the preceding investigation were already present locally and
+were preserved.
+
+**Executed (verbatim, 2026-12-17):** checked for the GitHub CLI before using
+the configured Git credential helper for the requested PR state changes.
+
+Working directory: repository root.
+
+```sh
+command -v gh && gh auth status --hostname github.com
+```
+
+Result: `gh` is not installed (exit 127). GitHub API calls were used instead;
+no credentials were printed or recorded.
+
+**Executed (verbatim, 2026-12-17):** validated the Dependabot YAML and the
+weekly schedule/three-open-PR limit on all three update entries.
+
+Working directory: repository root.
+
+```sh
+ruby -e 'require "yaml"; config = YAML.load_file(".github/dependabot.yml"); abort "missing npm or GitHub Actions policy" unless config.fetch("updates").length == 3 && config.fetch("updates").all? { |entry| entry.fetch("schedule").fetch("interval") == "weekly" && entry.fetch("open-pull-requests-limit") == 3 }; puts "Dependabot YAML parses; three weekly ecosystems/directories have PR limit 3"' && git diff --check && git diff -- .github/dependabot.yml
+```
+
+Result: YAML parsing, policy assertions, and whitespace validation passed.
+Backend npm groups related OpenTelemetry minor/patch and compatible security
+updates; frontend groups Angular and test-tool updates; Angular, testing-tool,
+`@types/node`, and GitHub Actions semver-major updates require review. Weekly
+checks and a limit of three open version-update PRs are set for backend npm,
+frontend npm, and GitHub Actions. Security update groups remain enabled for
+compatible Angular, frontend test, and OpenTelemetry updates.
+
+**Executed (verbatim, 2026-12-17):** queried recent `main` workflow runs from
+the public GitHub Actions API. The first output formatter used invalid
+backslash quoting and failed before displaying results.
+
+Working directory: repository root.
+
+```sh
+curl -fsSL 'https://api.github.com/repos/kitbuddy/FlowOpsEnterprise/actions/runs?branch=main&per_page=10' | python3 -c 'import json,sys; d=json.load(sys.stdin); [print(f\"{r[\\\"id\\\"]} {r[\\\"name\\\"]} event={r[\\\"event\\\"]} status={r[\\\"status\\\"]} conclusion={r.get(\\\"conclusion\\\")} sha={r[\\\"head_sha\\\"]} title={r[\\\"display_title\\\"]} url={r[\\\"html_url\\\"]}\") for r in d[\"workflow_runs\"]]'
+```
+
+Result: Python raised `SyntaxError: unexpected character after line
+continuation character`; the result was rerun with `.format()`-free string
+concatenation through `str.format`.
+
+**Executed (verbatim, 2026-12-17):** read recent `main` workflow runs with
+valid Python formatting.
+
+Working directory: repository root.
+
+```sh
+curl -fsSL 'https://api.github.com/repos/kitbuddy/FlowOpsEnterprise/actions/runs?branch=main&per_page=10' | python3 -c 'import json,sys; data=json.load(sys.stdin); [print(run["id"], run["name"], "event="+run["event"], "status="+run["status"], "conclusion="+str(run.get("conclusion")), "sha="+run["head_sha"], "title="+run["display_title"], run["html_url"]) for run in data["workflow_runs"]]'
+```
+
+Result: latest `FlowOps CI` push run on main was `49971771042`, SHA
+`700ff40beaafa2495192a64280fbffcf625541b5`, and had a failing Image build and
+scan job. Backend, frontend, workflow validation, and Compose integration
+passed. The failed job could not resolve the Trivy action's transitive
+`aquasecurity/setup-trivy@v0.2.1` dependency.
+
+**Executed (verbatim, 2026-12-17):** verified the incompatible Angular PRs
+were open before closing them. The first formatter attempt used invalid
+backslash quoting and failed.
+
+Working directory: repository root.
+
+```sh
+for pr in 6 14 15; do curl -fsSL "https://api.github.com/repos/kitbuddy/FlowOpsEnterprise/pulls/$pr" | python3 -c 'import json,sys; p=json.load(sys.stdin); print(f\"#{p[\\\"number\\\"]} state={p[\\\"state\\\"]} merged={p[\\\"merged\\\"]} title={p[\\\"title\\\"]}\")'; done
+```
+
+Result: Python raised the same formatter `SyntaxError`; the state query was
+retried with `.format()`.
+
+**Executed (verbatim, 2026-12-17):** confirmed PRs #6, #14, and #15 were open
+and unmerged.
+
+Working directory: repository root.
+
+```sh
+for pr in 6 14 15; do curl -fsSL "https://api.github.com/repos/kitbuddy/FlowOpsEnterprise/pulls/$pr" | python3 -c 'import json,sys; p=json.load(sys.stdin); print("#{} state={} merged={} title={}".format(p["number"],p["state"],p["merged"],p["title"]))'; done
+```
+
+Result: all three were open and unmerged.
+
+**Executed (verbatim, 2026-12-17):** checked available Trivy action source
+references before repairing the image-scan job.
+
+Working directory: repository root.
+
+```sh
+for tag in v0.28.0 v0.29.0 v0.36.0; do printf '\n%s: ' "$tag"; curl -fsSL "https://raw.githubusercontent.com/aquasecurity/trivy-action/$tag/action.yaml" | grep -E 'setup-trivy@|trivy-action' | head -n 5; done
+```
+
+Result: `v0.28.0` references missing `aquasecurity/setup-trivy@v0.2.1`;
+`v0.29.0` references `v0.2.2`; and `v0.36.0` pins setup-trivy to commit
+`3fb12ec12f41e471780db15c232d5dd185dcb514` (v0.2.6). The CI workflow now uses
+the published `aquasecurity/trivy-action@v0.36.0` for both image scans.
+
+**Executed (verbatim, 2026-12-17):** attempted to query a formal GitHub
+Release object for Trivy action tag `0.36.0`.
+
+Working directory: repository root.
+
+```sh
+curl -fsSL 'https://api.github.com/repos/aquasecurity/trivy-action/releases/tags/0.36.0' | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["tag_name"], r["html_url"], r["published_at"], r["name"])'
+```
+
+Result: GitHub returned 404 and the downstream JSON parser failed because
+there is no formal Release object at that endpoint. The published tag was
+confirmed through the repository tags endpoint and its raw action source
+instead.
+
+**Executed (verbatim, 2026-12-17):** confirmed the tags available for the
+Trivy action and setup-trivy repositories.
+
+Working directory: repository root.
+
+```sh
+curl -fsSL 'https://api.github.com/repos/aquasecurity/setup-trivy/tags?per_page=20' | python3 -c 'import json,sys; [print(t["name"]) for t in json.load(sys.stdin)]'
+curl -fsSL 'https://api.github.com/repos/aquasecurity/trivy-action/tags?per_page=10' | python3 -c 'import json,sys; [print(t["name"]) for t in json.load(sys.stdin)]'
+```
+
+Result: setup-trivy includes v0.2.6 and trivy-action includes v0.36.0.
+
+**Executed (verbatim, 2026-12-17):** checked whether Git's configured
+credential helper could authorize the requested GitHub pull-request updates.
+
+Working directory: repository root.
+
+```sh
+GIT_TERMINAL_PROMPT=0 python3 -c 'import os,subprocess; p=subprocess.run(["git","credential","fill"],input="protocol=https\nhost=github.com\n\n",text=True,capture_output=True,env={**os.environ,"GIT_TERMINAL_PROMPT":"0"}); fields=dict(line.split("=",1) for line in p.stdout.splitlines() if "=" in line); print("GitHub credential available" if p.returncode==0 and fields.get("password") else "GitHub credential unavailable")'
+```
+
+Result: a GitHub credential was available; its value was not printed or
+recorded.
+
+**Executed (verbatim, 2026-12-17):** closed the three incompatible Angular
+22 pull requests through GitHub's API using the configured credential helper.
+
+Working directory: repository root.
+
+```sh
+GIT_TERMINAL_PROMPT=0 python3 - <<'PY'
+import json
+import os
+import subprocess
+import urllib.request
+
+credential = subprocess.run(
+    ["git", "credential", "fill"],
+    input="protocol=https\nhost=github.com\n\n",
+    text=True,
+    capture_output=True,
+    check=True,
+    env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+)
+fields = dict(line.split("=", 1) for line in credential.stdout.splitlines() if "=" in line)
+token = fields.get("password")
+if not token:
+    raise SystemExit("No GitHub API credential available")
+
+for number in (6, 14, 15):
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/kitbuddy/FlowOpsEnterprise/pulls/{number}",
+        data=json.dumps({"state": "closed"}).encode(),
+        method="PATCH",
+        headers={
+            "Authorization": "Bearer " + token,
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    with urllib.request.urlopen(request) as response:
+        result = json.load(response)
+        print(f"#{result['number']} state={result['state']} merged={result['merged']}")
+PY
+```
+
+Result: #6, #14, and #15 are closed with `merged=false`; no other
+dependency-update PR was merged.
+
+**Executed (verbatim, 2026-12-17):** validated Dependabot YAML and checked
+whitespace after all policy and CI workflow edits.
+
+Working directory: repository root.
+
+```sh
+ruby -e 'require "yaml"; YAML.load_file(".github/dependabot.yml"); puts "Dependabot YAML parses successfully"' && git diff --check && git status --short --branch
+```
+
+Result: YAML parsing and whitespace checks passed. Only `.github/dependabot.yml`,
+`.github/workflows/ci.yml`, and this history document are changed.
+
+**Executed (verbatim, 2026-12-17):** staged and pushed the Dependabot policy,
+the Trivy action compatibility repair, and their command-history entry to
+`main`.
+
+Working directory: repository root.
+
+```sh
+git add .github/dependabot.yml .github/workflows/ci.yml docs/COMMAND_HISTORY.md && git diff --cached --check && git commit -m "Constrain Dependabot dependency updates" -m "Group OpenTelemetry updates, restrict unreviewed major upgrades, cap update pull requests, and repair the Trivy action reference so image scanning can run." -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" && git push origin main
+```
+
+Result: the commit and push completed successfully; the resulting commit SHA
+and hosted workflow result are reported in the completion handoff.

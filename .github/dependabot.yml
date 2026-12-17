@@ -4,16 +4,103 @@ updates:
     directory: /backend
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
+    groups:
+      opentelemetry:
+        applies-to: version-updates
+        patterns:
+          - "@opentelemetry/*"
+        update-types:
+          - minor
+          - patch
+      opentelemetry-security:
+        applies-to: security-updates
+        patterns:
+          - "@opentelemetry/*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - dependency-name: "@types/node"
+        update-types:
+          - version-update:semver-major
 
   - package-ecosystem: npm
     directory: /frontend
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
+    groups:
+      angular-framework:
+        applies-to: version-updates
+        patterns:
+          - "@angular/*"
+          - angular-eslint
+          - "@angular-eslint/*"
+          - zone.js
+        update-types:
+          - minor
+          - patch
+      frontend-testing:
+        applies-to: version-updates
+        patterns:
+          - vitest
+          - jsdom
+          - "@vitest/*"
+        update-types:
+          - minor
+          - patch
+      angular-security:
+        applies-to: security-updates
+        patterns:
+          - "@angular/*"
+          - angular-eslint
+          - "@angular-eslint/*"
+          - zone.js
+        update-types:
+          - minor
+          - patch
+      frontend-testing-security:
+        applies-to: security-updates
+        patterns:
+          - vitest
+          - jsdom
+          - "@vitest/*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - dependency-name: "@angular/*"
+        update-types:
+          - version-update:semver-major
+      - dependency-name: angular-eslint
+        update-types:
+          - version-update:semver-major
+      - dependency-name: "@angular-eslint/*"
+        update-types:
+          - version-update:semver-major
+      - dependency-name: zone.js
+        update-types:
+          - version-update:semver-major
+      - dependency-name: vitest
+        update-types:
+          - version-update:semver-major
+      - dependency-name: jsdom
+        update-types:
+          - version-update:semver-major
+      - dependency-name: "@vitest/*"
+        update-types:
+          - version-update:semver-major
+      - dependency-name: "@types/node"
+        update-types:
+          - version-update:semver-major
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major

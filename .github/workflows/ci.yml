@@ -172,7 +172,7 @@ jobs:
         run: docker build --tag flowops-web:${{ github.sha }} ./frontend
 
       - name: Scan backend image
-        uses: aquasecurity/trivy-action@v0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: flowops-api:${{ github.sha }}
           format: sarif
@@ -182,7 +182,7 @@ jobs:
           exit-code: "1"
 
       - name: Scan frontend image
-        uses: aquasecurity/trivy-action@v0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: flowops-web:${{ github.sha }}
           format: sarif
