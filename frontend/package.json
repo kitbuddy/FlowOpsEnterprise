@@ -13,7 +13,7 @@
     "@angular/compiler": "21.2.27",
     "@angular/core": "21.2.27",
     "@angular/forms": "21.2.27",
-    "@angular/platform-browser": "21.2.27",
+    "@angular/platform-browser": "22.3.3",
     "angular-auth-oidc-client": "^22.0.3",
     "rxjs": "~7.8.1",
     "socket.io-client": "^4.8.4",
