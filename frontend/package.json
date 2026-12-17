@@ -9,7 +9,7 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@angular/common": "21.2.27",
+    "@angular/common": "22.3.3",
     "@angular/compiler": "21.2.27",
     "@angular/core": "21.2.27",
     "@angular/forms": "21.2.27",
