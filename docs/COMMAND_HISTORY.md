@@ -1539,3 +1539,144 @@ git diff --check && git status --short
 Result: whitespace check passed. The pre-existing staged/deleted Maven
 archetype entries remained untouched; project files for this work remained
 unstaged.
+
+## Angular 21 dependency alignment for GitHub Actions
+
+### CI failure investigation and root cause
+
+The reported `@angular/platform-browser@22.3.3` was not present in the
+published `main` branch lockfile or current local checkout: all locked
+`@angular/*` framework packages were 21.2.27, and Angular CLI/build were
+21.2.33. The corresponding GitHub Actions run showed the frontend
+`npm ci`, lint, build, tests, and audit all passing. Its actual failure was
+the image job failing during runner setup because the workflow referenced the
+nonexistent `aquasecurity/trivy-action@0.28.0`; the published release tag is
+`v0.28.0`. To make Angular resolution deterministic and prevent a stale or
+changed lockfile from selecting an incompatible framework major, Angular
+framework, compiler, CLI/build, and Angular ESLint versions are now explicitly
+pinned to compatible Angular 21 releases. The Trivy action references were
+also corrected so the observed image-job setup failure does not recur.
+
+**Executed (verbatim, 2026-12-16):** inspected the current branch and compared
+Angular package declarations with the lockfile and installed tree.
+
+Working directory: repository root.
+
+```sh
+git status --short && git branch --show-current && git log -1 --oneline && git remote -v
+node -e 'const p=require("./frontend/package.json");const l=require("./frontend/package-lock.json");for(const n of [...Object.keys(p.dependencies||{}),...Object.keys(p.devDependencies||{})].filter(x=>x.startsWith("@angular/")||x==="angular-eslint"||x.startsWith("@angular-eslint/"))){const spec=p.dependencies?.[n]??p.devDependencies?.[n];const lock=l.packages[`node_modules/${n}`];console.log(`${n}: spec=${spec} lock=${lock?.version??"MISSING"}`)}' && npm --prefix frontend ls @angular/platform-browser @angular/build @angular/cli @angular/common @angular/core @angular/compiler @angular/compiler-cli @angular/forms --depth=0
+node -e 'const l=require("./frontend/package-lock.json");for(const [path,p] of Object.entries(l.packages)){if(path.includes("node_modules/@angular/")||path.endsWith("node_modules/angular-eslint")||path.includes("node_modules/@angular-eslint/"))console.log(`${path}: ${p.version}`)}'
+npm view @angular/platform-browser@21.2.33 version && npm view @angular/build@21.2.33 peerDependencies --json && npm view @angular/compiler-cli@21.2.33 peerDependencies --json && npm view @angular/cli@21.2.33 peerDependencies --json
+```
+
+Result: the worktree was clean on `main` at `adc4b10`. Angular framework
+packages and transitive router were all `21.2.27`; CLI/build were `21.2.33`;
+Angular ESLint packages were `21.4.0`; no Angular 22 package was found. The
+attempted `@angular/platform-browser@21.2.33` metadata lookup returned 404,
+confirming that its latest available locked framework patch was `21.2.27`.
+`angular-auth-oidc-client@22.0.3` supports Angular `>=20` and was compatible.
+
+The GitHub run reviewed during this task was `FlowOps CI` run 1 for commit
+`adc4b1047946a7565bb5a9674d0ac8bf43b569f0`. Its Backend, Frontend, Workflow
+validation, and Compose integration jobs succeeded; frontend dependency
+installation passed. The Image build and scan job failed before executing
+steps because it could not resolve action version `aquasecurity/trivy-action@0.28.0`.
+This was independently checked against the public action repository tags.
+
+**Executed (verbatim, 2026-12-16):** checked published Trivy action tags.
+
+Working directory: repository root.
+
+```sh
+git ls-remote --tags https://github.com/aquasecurity/trivy-action.git | grep -E 'refs/tags/(0\.28\.0|v0\.28\.0|0\.3[0-9]\.[0-9]+)(\^\{\})?$' | tail -15
+```
+
+Result: release `v0.28.0` exists; unprefixed tag `0.28.0` does not. Both CI
+scan steps now reference the existing `v0.28.0` tag.
+
+### Exact Angular 21 pins and clean install
+
+**Executed (verbatim, 2026-12-16):** pinned direct Angular framework packages,
+Angular build tools, and Angular ESLint to exact compatible Angular 21
+versions, regenerating the frontend package lockfile without bypass flags.
+
+Working directory: repository root.
+
+```sh
+npm install --prefix frontend --save-exact @angular/common@21.2.27 @angular/compiler@21.2.27 @angular/core@21.2.27 @angular/forms@21.2.27 @angular/platform-browser@21.2.27 && npm install --prefix frontend --save-dev --save-exact @angular/build@21.2.33 @angular/cli@21.2.33 @angular/compiler-cli@21.2.27 angular-eslint@21.4.0
+```
+
+Result: `frontend/package.json` and `frontend/package-lock.json` now use exact
+versions: Angular framework/compiler packages `21.2.27`, Angular CLI/build
+`21.2.33`, and Angular ESLint `21.4.0`. No `--force` or
+`--legacy-peer-deps` was used.
+
+**Executed (verbatim, 2026-12-16):** verified a clean lockfile installation.
+
+Working directory: repository root.
+
+```sh
+npm ci --prefix frontend
+```
+
+Result: installation succeeded from the regenerated lockfile (`566` packages
+installed); npm reported 18 moderate development dependency advisories, no
+Angular peer-resolution conflict.
+
+**Executed (verbatim, 2026-12-16):** audited direct and transitive Angular
+framework, build-tool, and Angular ESLint versions.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend ls @angular/common @angular/compiler @angular/core @angular/forms @angular/platform-browser @angular/router @angular/build @angular/cli @angular/compiler-cli angular-eslint --all && node -e 'const p=require("./frontend/package.json"),l=require("./frontend/package-lock.json");const roots=[...Object.keys(p.dependencies||{}),...Object.keys(p.devDependencies||{})].filter(n=>n.startsWith("@angular/")||n==="angular-eslint");for(const n of roots){const spec=p.dependencies?.[n]??p.devDependencies?.[n],version=l.packages[`node_modules/${n}`]?.version;if(!version||!version.startsWith("21.")||spec!==version){console.error(`${n}: expected exact 21.x, found spec=${spec} lock=${version}`);process.exitCode=1}else console.log(`${n}=${version}`)}for(const [path,v] of Object.entries(l.packages)){if((path.includes("node_modules/@angular/")||path.endsWith("node_modules/angular-eslint")||path.includes("node_modules/@angular-eslint/"))&&v.version?.startsWith("22.")){console.error(`Angular 22 detected at ${path}: ${v.version}`);process.exitCode=1}}'
+```
+
+Result: the package tree is coherent: framework/runtime `21.2.27`, CLI/build
+`21.2.33`, Angular ESLint `21.4.0`, and compatible OIDC dependencies.
+No Angular 22 framework/tooling package was detected.
+
+### Frontend verification and commit preparation
+
+**Executed (verbatim, 2026-12-16):** ran the requested frontend lint, build,
+and test commands after the clean install.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend run lint
+npm --prefix frontend run build
+npm --prefix frontend test
+```
+
+Result: lint passed, production Angular build passed, and all 24 tests across
+four files passed.
+
+**Executed (verbatim, 2026-12-16):** built the frontend Docker image using the
+aligned dependency lockfile.
+
+Working directory: repository root.
+
+```sh
+docker build --tag flowops-frontend-angular21:local ./frontend
+```
+
+Result: Docker installed from the lockfile, built the Angular production
+bundle, and assembled the Nginx runtime image successfully.
+
+**Executed (verbatim, 2026-12-16):** checked the final frontend manifest and
+lockfile changes.
+
+Working directory: repository root.
+
+```sh
+git diff -- frontend/package.json frontend/package-lock.json
+```
+
+Result: only direct Angular-related package version ranges changed to exact
+compatible Angular 21 versions; lockfile root metadata was regenerated to
+match.
+
+The verified fix is being committed and pushed to `main` to trigger GitHub
+Actions again. The new GitHub-hosted result will be reported separately from
+the local validation results above.
