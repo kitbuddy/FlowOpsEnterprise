@@ -1,0 +1,39 @@
+{
+  "name": "@flowops/web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "ng serve",
+    "build": "ng build",
+    "test": "ng test",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "@angular/common": "^21.2.0",
+    "@angular/compiler": "^21.2.0",
+    "@angular/core": "^21.2.0",
+    "@angular/forms": "^21.2.27",
+    "@angular/platform-browser": "^21.2.0",
+    "angular-auth-oidc-client": "^22.0.3",
+    "rxjs": "~7.8.1",
+    "socket.io-client": "^4.8.4",
+    "tslib": "^2.8.1",
+    "zone.js": "~0.15.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^21.2.0",
+    "@angular/cli": "^21.2.0",
+    "@angular/compiler-cli": "^21.2.0",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "angular-eslint": "^21.4.0",
+    "eslint": "^10.17.0",
+    "jsdom": "^26.1.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^4.0.8"
+  },
+  "overrides": {
+    "tar": "^8.1.9"
+  }
+}

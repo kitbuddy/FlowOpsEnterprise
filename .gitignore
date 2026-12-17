@@ -3,6 +3,14 @@ target/
 !**/src/main/**/target/
 !**/src/test/**/target/
 .kotlin
+node_modules/
+**/node_modules/
+frontend/dist/
+backend/dist/
+.env
+.env.*
+!.env.example
+.secrets/
 
 ### IntelliJ IDEA ###
 .idea/modules.xml

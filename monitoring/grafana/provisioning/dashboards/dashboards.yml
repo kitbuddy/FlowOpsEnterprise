@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: FlowOps
+    orgId: 1
+    folder: FlowOps
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

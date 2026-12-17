@@ -1,0 +1,1541 @@
+# FlowOps Enterprise Command History and Operations Guide
+
+This file records known terminal activity and provides credential-free commands
+for setting up and operating the project.
+
+## Provenance and redaction
+
+- **Executed (verbatim):** copied from available terminal records. Results are
+  included only where recorded.
+- **Executed (exact command unavailable):** prior session records confirm the
+  operation or outcome, but do not preserve the exact invocation. No command is
+  guessed and presented as historical fact.
+- **Reconstructed (not asserted as executed):** a usable command derived from
+  the current README, package scripts, Compose configuration, and project
+  files. Results are not claimed for these commands.
+- Any credential field in an executed command is redacted. No passwords,
+  access tokens, or credential values are documented here.
+
+The working directory for repository-relative commands is:
+
+```text
+/Users/ankitjain/Desktop/projects/FlowOpsEnterprise
+```
+
+Commands recorded below are organized chronologically by implementation stage.
+The available historical record is incomplete; this file does not claim to
+recover terminal commands that were not retained.
+
+## Historical implementation chronology
+
+### Monorepo, Angular, API, and local infrastructure
+
+**Executed (exact command unavailable):** the initial monorepo, Angular starter,
+TypeScript API, health checks, Compose infrastructure, and architecture
+documentation were created. The initial Compose stack was started. YugabyteDB's
+admin UI port mapping and health check were adjusted after initial startup
+issues. Historical notes report successful API/frontend builds and Compose
+validation, but do not retain the exact shell commands or results.
+
+### PostgreSQL client and connection pool
+
+**Executed (exact command unavailable):** `pg` and its type declarations were
+installed in the backend; the reusable pool, Docker connection defaults,
+connection error handling, and graceful shutdown were implemented. Historical
+notes report successful API build, live database connectivity, SIGTERM cleanup,
+and health verification. The exact installation and validation commands were
+not retained.
+
+### Yugabyte migrations and request API
+
+**Executed (exact command unavailable):** the versioned migration runner and
+requests table were added and applied. The initial UUID default required
+enabling `pgcrypto`. POST, GET, and PATCH endpoints were implemented and tested;
+live database checks included paging/filtering/sorting and competing status
+transitions. Historical notes report test counts and successful live
+verification, but the exact shell commands were not retained.
+
+### Angular Request Management dashboard
+
+**Executed (exact command unavailable):** the Angular dashboard, API service,
+form, paging, filters, search, decision actions, and tests were implemented.
+Historical notes report a successful frontend build, 12 passing tests, and live
+API workflow verification. The exact shell commands were not retained.
+
+### Kafka transactional outbox and consumer
+
+**Executed (exact command unavailable):** KafkaJS outbox publishing and a
+deduplicating consumer were implemented, including migrations, manual offset
+commits, retries, and a dead-letter topic. Historical notes report successful
+backend tests/builds and live Kafka verification. The exact shell commands for
+installation, migration, build, tests, and live checks were not retained.
+
+### Redis cache, distributed rate limiting, and database circuit breaker
+
+**Executed (exact command unavailable):** Redis cache-aside behavior, Lua-based
+token-bucket limiting, and the Yugabyte read circuit breaker were implemented.
+Historical notes report backend tests and live outage, concurrency, and
+recovery verification. The exact terminal commands were not retained.
+
+### Prometheus, Grafana, OpenTelemetry, and Jaeger
+
+**Executed (exact command unavailable):** API metrics, liveness/readiness
+checks, Grafana provisioning, tracing, and Jaeger Compose configuration were
+implemented. Historical notes report successful backend tests/builds and live
+metrics/tracing checks. The exact terminal commands were not retained.
+
+### Socket.IO real-time updates and OIDC authentication
+
+**Executed (exact command unavailable):** authenticated Socket.IO, Redis
+multi-instance broadcasting, Angular reconnect synchronization, duplicate/stale
+update protection, and related tests were implemented. Historical notes report
+backend build and 57 tests, frontend build and 17 tests, Compose validation,
+and two-instance live verification. Exact earlier invocations were not retained.
+
+**Executed (verbatim, 2026-12-16):** rebuilt and started the API, secondary API,
+and frontend for final verification.
+
+Working directory: repository root.
+
+```sh
+docker compose --profile realtime-test up --build -d api api-secondary frontend
+```
+
+Result: all three images built; the primary API became healthy, the secondary
+API started, and the frontend started. The secondary API's readiness is
+recorded in the subsequent health-check entry.
+
+**Executed (script reproduced with credential value redacted, 2026-12-16):**
+obtained a local OIDC access token, connected two Socket.IO clients to API
+ports 3000 and 3002, created a request through one API instance, rejected it
+through the other, and checked both sessions received matching event IDs.
+
+Working directory: repository root. The password value from the actual
+token-exchange command is intentionally not recorded.
+
+```sh
+node <<'NODE'
+const { io } = require('./backend/node_modules/socket.io-client');
+const wait = (s, e, p = () => true) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error(`timeout:${e}`)), 12000);
+  const h = (v) => { if (!p(v)) return; clearTimeout(timer); s.off(e, h); resolve(v); };
+  s.on(e, h); s.once('connect_error', (x) => { clearTimeout(timer); reject(x); });
+});
+(async () => {
+  const r = await fetch('http://localhost:8080/realms/flowops/protocol/openid-connect/token', {
+    method:'POST',
+    headers:{'content-type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({
+      grant_type:'password',
+      client_id:'flowops-angular',
+      username:'developer',
+      password:'[REDACTED]'
+    })
+  });
+  if (!r.ok) throw new Error(`OIDC ${r.status}`);
+  const { access_token } = await r.json();
+  const sockets = [3000,3002].map(port => io(`http://localhost:${port}`, {
+    autoConnect:false, auth:{token:access_token}, transports:['websocket'], reconnection:false
+  }));
+  try {
+    const ready=sockets.map(s=>wait(s,'connect'));
+    sockets.forEach(s=>s.connect());
+    await Promise.all(ready);
+    const creates=sockets.map(s=>wait(s,'request.updated'));
+    const create=await fetch('http://localhost:3000/api/requests',{
+      method:'POST',
+      headers:{'content-type':'application/json'},
+      body:JSON.stringify({
+        title:'Realtime final verification',
+        created_by:'08f2e451-73de-4ac6-9b2d-42bc71c3a799'
+      })
+    });
+    if(create.status!==201) throw new Error(`POST ${create.status}`);
+    const request=await create.json(), createEvents=await Promise.all(creates);
+    const decisions=sockets.map(s=>wait(
+      s,'request.updated',
+      e=>e.request.id===request.id&&e.request.status==='REJECTED'
+    ));
+    const patch=await fetch(`http://localhost:3002/api/requests/${request.id}/status`,{
+      method:'PATCH',
+      headers:{'content-type':'application/json'},
+      body:JSON.stringify({status:'REJECTED'})
+    });
+    if(patch.status!==200) throw new Error(`PATCH ${patch.status}`);
+    const decisionEvents=await Promise.all(decisions);
+    if(createEvents[0].eventId!==createEvents[1].eventId ||
+       decisionEvents[0].eventId!==decisionEvents[1].eventId) {
+      throw new Error('event IDs differ between sessions');
+    }
+    console.log(JSON.stringify({
+      oidcAuthenticated:true,
+      backendInstances:2,
+      sessions:2,
+      requestCreatedBroadcast:true,
+      rejectionBroadcast:true
+    }));
+  } finally { sockets.forEach(s=>s.disconnect()); }
+})().catch(e=>{console.error(e);process.exitCode=1;});
+NODE
+```
+
+Result: `oidcAuthenticated`, `requestCreatedBroadcast`, and
+`rejectionBroadcast` were true for two backend instances and two sessions.
+Sensitive token contents were not printed in the recorded result.
+
+**Executed (verbatim, 2026-12-16):** checked readiness and web/monitoring
+service responses.
+
+Working directory: repository root.
+
+```sh
+curl -fsS http://localhost:3000/health/ready && printf '\nsecondary: ' && curl -fsS http://localhost:3002/health/ready && printf '\nfrontend: ' && curl -fsS http://localhost:4200 | head -c 80 && printf '\nPrometheus: ' && curl -fsS http://localhost:9090/-/healthy && printf '\nGrafana: ' && curl -fsS http://localhost:3001/api/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["database"])'
+```
+
+Result: both API readiness endpoints returned `ready`; Angular returned its
+HTML entrypoint; Prometheus reported healthy; Grafana reported database status
+`ok`. On the first readiness response Redis was `degraded` while reconnecting.
+
+**Executed (verbatim, 2026-12-16):** checked API Socket.IO startup logs.
+
+Working directory: repository root.
+
+```sh
+docker compose logs --tail=30 api api-secondary | grep -E 'request_socket_server_started|FlowOps API listening|Error|error'
+```
+
+Result: both instances logged `request_socket_server_started` and
+`FlowOps API listening on port 3000` (the secondary listens on container port
+3000 and is published on host port 3002).
+
+**Executed (verbatim, 2026-12-16):** stopped the primary API to verify graceful
+shutdown, then started it again.
+
+Working directory: repository root.
+
+```sh
+docker compose stop api && docker compose logs --tail=12 api && docker compose --profile realtime-test up -d api
+```
+
+Result: SIGTERM triggered graceful shutdown; logs reported the HTTP server,
+Kafka publisher, and metrics collector closed. The API was then started again.
+
+**Executed (verbatim, 2026-12-16):** checked readiness of both API instances
+after restart.
+
+Working directory: repository root.
+
+```sh
+for port in 3000 3002; do printf '%s: ' "$port"; curl -fsS "http://localhost:$port/health/ready"; printf '\n'; done
+```
+
+Result: both APIs were ready; the primary initially reported Redis degraded
+while its client reconnected, and the secondary reported Redis ready.
+
+**Executed (verbatim, 2026-12-16):** warmed the primary Redis client and
+rechecked readiness.
+
+Working directory: repository root.
+
+```sh
+curl -fsS 'http://localhost:3000/api/requests?page=1&pageSize=1' >/dev/null && curl -fsS http://localhost:3000/health/ready
+```
+
+Result: readiness reported YugabyteDB and Redis ready.
+
+**Executed (verbatim, 2026-12-16):** checked whitespace errors in the worktree.
+
+Working directory: repository root.
+
+```sh
+git diff --check
+```
+
+Result: exited successfully with no reported whitespace errors.
+
+**Executed (verbatim, 2026-12-16):** repeated the whitespace check and reviewed
+the final working-tree status.
+
+Working directory: repository root.
+
+```sh
+git diff --check && git status --short
+```
+
+Result: whitespace check succeeded. The status output showed the project's
+pre-existing staged/unstaged legacy files and untracked monorepo files, along
+with the current changes; no unrelated files were altered by this task.
+
+### Command log documentation task
+
+**Executed (verbatim, 2026-12-16):** inspected the current worktree and root
+files before adding this document.
+
+Working directory: repository root.
+
+```sh
+git status --short && printf '\nRoot files:\n' && ls -la
+```
+
+Result: listed the existing working-tree changes and root entries. No
+application files were modified by this inspection.
+
+## Reconstructed setup and maintenance commands
+
+The following are **reconstructed command recipes, not claims about commands
+executed historically**. They are based on the current project files and are
+provided so a developer can operate the project without reconstructing the
+architecture. Execute them from the repository root unless stated otherwise.
+
+### Prerequisites and dependency installation
+
+Install Docker with the Compose plugin, Node.js 20.19+ (or 22.12+) and npm.
+The backend and frontend have lockfiles; `npm ci` installs the recorded
+dependency versions without changing the lockfiles.
+
+```sh
+npm ci --prefix backend
+npm ci --prefix frontend
+```
+
+Expected purpose: install backend and Angular dependencies. **Not run as part of
+the current documentation task; no result is asserted.**
+
+### Start infrastructure, migrate, and run the complete stack
+
+```sh
+docker compose up --build -d
+docker compose exec api npm run migrate
+docker compose ps
+```
+
+The first command builds and starts the Compose services. The migration command
+applies pending YugabyteDB migrations from the API container; run it before
+relying on API/consumer persistence. `docker compose ps` shows service state.
+The current migrations are in `backend/migrations/` and are applied in version
+order. **Reconstructed; not run as part of this documentation task.**
+
+Useful local endpoints:
+
+| Service | URL / port |
+|---|---|
+| Angular frontend | `http://localhost:4200` |
+| API | `http://localhost:3000` |
+| API liveness/readiness | `/health/live`, `/health/ready` |
+| Prometheus metrics | `http://localhost:3000/metrics` |
+| Prometheus UI | `http://localhost:9090` |
+| Grafana UI | `http://localhost:3001` |
+| Jaeger UI | `http://localhost:16686` |
+| Jaeger OTLP | `localhost:4317` (gRPC), `localhost:4318` (HTTP) |
+| Kafka host listener | `localhost:9094` |
+| Redis | `localhost:6379` |
+| Yugabyte YSQL | `localhost:5433` |
+| Yugabyte admin UI | `http://localhost:7001` |
+| Keycloak | `http://localhost:8080` |
+
+### Build and test
+
+```sh
+npm --prefix backend run build
+npm --prefix backend test
+npm --prefix frontend run build
+npm --prefix frontend test
+```
+
+Backend tests include request API, outbox, consumer, rate-limit, database,
+observability, and realtime tests. The two-instance realtime integration test
+is opt-in and requires Redis:
+
+```sh
+RUN_REALTIME_INTEGRATION_TESTS=1 npm --prefix backend test
+```
+
+**Reconstructed from package scripts and README; these commands were not run as
+part of this documentation task.**
+
+### Local development without Compose-managed app containers
+
+Start the backend and frontend in separate terminals:
+
+```sh
+npm run dev:api
+```
+
+```sh
+npm run dev:web
+```
+
+The API still needs reachable YugabyteDB, Kafka, Redis, Keycloak, and Jaeger
+services. For an API running on the host, configure `PGHOST=localhost` and
+`REDIS_URL=redis://localhost:6379`; use host Kafka at `localhost:9094`.
+Compose-internal defaults (`yugabyte`, `redis`, `kafka`, and `jaeger`) resolve
+only inside the Compose network.
+
+### Multiple API instances and realtime test setup
+
+```sh
+docker compose --profile realtime-test up --build -d
+docker compose ps
+```
+
+The profile adds a second API published at `localhost:3002`. Both APIs share
+Redis, YugabyteDB, Kafka, and Keycloak. **Reconstructed from README and Compose;
+not run as part of this documentation task.**
+
+### Logs, health, and troubleshooting
+
+```sh
+docker compose ps
+docker compose logs --tail=100 api consumer kafka redis yugabyte keycloak jaeger
+curl -fsS http://localhost:3000/health/live
+curl -fsS http://localhost:3000/health/ready
+curl -fsS http://localhost:3000/metrics
+```
+
+Use the logs command to diagnose container startup, database/Kafka connectivity,
+or trace export. Readiness reports required YugabyteDB readiness and optional
+Redis degradation; liveness only checks the API process. **Reconstructed;
+results depend on the local environment.**
+
+If a migration fails, first check Yugabyte health and API/container logs:
+
+```sh
+docker compose ps yugabyte api
+docker compose logs --tail=100 yugabyte api
+docker compose exec api npm run migrate
+```
+
+If a service does not become healthy, inspect its own logs before restarting
+only that service:
+
+```sh
+docker compose restart api
+docker compose logs --tail=100 api
+```
+
+Avoid `docker compose down -v` unless you intend to delete the persisted
+YugabyteDB volume and its data.
+
+### Stop services
+
+```sh
+docker compose down
+```
+
+This stops and removes Compose containers and the default network while
+preserving named volumes. The following destructive command is provided only
+for an intentional full local database reset:
+
+```sh
+docker compose down -v
+```
+
+It removes persisted Compose volumes, including YugabyteDB data. **Both commands
+are reconstructed operational guidance, not claims of historical execution.**
+
+## Ongoing command-history maintenance
+
+For future implementation tasks in this project, append each related Copilot
+terminal command, working directory, purpose, and observed result to this file.
+Keep executed commands separate from reconstructed recipes, record failures and
+troubleshooting as well as successes, and redact credentials and tokens.
+
+## Keycloak REST authentication and RBAC
+
+### Local secret initialization and initial build checks
+
+**Executed (verbatim, 2026-12-16):** generated local-only Keycloak test-user
+credentials and the Prometheus scrape token into ignored files. The script
+prints only a status message; generated secret values are not recorded here.
+
+Working directory: repository root.
+
+```sh
+sh scripts/init-local-development.sh
+```
+
+Result: protected local credentials were created in `.env` and
+`.secrets/metrics-token`; the script did not display their values.
+
+**Executed (verbatim, 2026-12-16):** compiled the backend changes.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend run build
+```
+
+Result: TypeScript build succeeded.
+
+**Executed (verbatim, 2026-12-16):** built the Angular authentication and
+role-aware UI changes.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend run build
+```
+
+Result: Angular production build succeeded.
+
+**Executed (verbatim, 2026-12-16):** ran the existing backend test script after
+the first backend RBAC pass.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend test
+```
+
+Result: the existing script passed 59 tests. At that point its glob had not yet
+included the newly added `src/auth/*.test.ts`; the backend test script was then
+updated to include authentication/RBAC tests.
+
+**Executed (verbatim, 2026-12-16):** ran Angular tests for the first time after
+adding route guard tests.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend test
+```
+
+Result: test compilation failed because a route snapshot fixture needed an
+explicit test-only type cast. The fixture was corrected before the next test
+run.
+
+**Executed (verbatim, 2026-12-16):** validated Compose after adding Keycloak
+environment wiring and private metrics token mounts.
+
+Working directory: repository root.
+
+```sh
+docker compose config --quiet
+```
+
+Result: Compose configuration validation succeeded.
+
+### Security test iteration
+
+**Executed (verbatim, 2026-12-16):** ran the newly included authentication
+tests with the initial algorithm-rejection fixture.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend test
+```
+
+Result: 63 of 64 tests passed. The malformed-algorithm fixture attempted to
+sign an HS256 token using an RSA key and failed before reaching the verifier;
+the fixture was corrected to use an HS256 secret key.
+
+**Executed (verbatim, 2026-12-16):** isolated the failing security test output.
+
+Working directory: repository root.
+
+```sh
+set -o pipefail; npm --prefix backend test 2>&1 | grep -A28 -B4 'not ok'
+```
+
+Result: identified the invalid test setup (`CryptoKey` must be a secret for
+HS256); no production-code failure was indicated.
+
+**Executed (verbatim, 2026-12-16):** reran the realtime-enabled backend suite
+with its initial socket publisher identity.
+
+Working directory: repository root.
+
+```sh
+set -o pipefail; RUN_REALTIME_INTEGRATION_TESTS=1 npm --prefix backend test 2>&1 | tail -24
+```
+
+Result: 67 of 68 tests passed. The two-instance Socket.IO integration test
+attempted request creation using an APPROVER identity, correctly received 403,
+and therefore failed its expected 201 assertion. The fixture was corrected to
+use an ADMIN identity for the create-and-broadcast scenario.
+
+**Executed (verbatim, 2026-12-16):** isolated the failing realtime test output.
+
+Working directory: repository root.
+
+```sh
+set -o pipefail; RUN_REALTIME_INTEGRATION_TESTS=1 npm --prefix backend test 2>&1 | grep -A28 -B5 'not ok'
+```
+
+Result: confirmed the fixture's 403-versus-201 mismatch and its location in the
+two-instance request broadcast test.
+
+### Full security validation
+
+**Executed (verbatim, 2026-12-16):** built the backend and ran its full test
+suite after correcting the JWT test fixture.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend run build && npm --prefix backend test 2>&1 | tail -18
+```
+
+Result: backend TypeScript compilation succeeded; all 64 non-opt-in tests
+passed.
+
+**Executed (verbatim, 2026-12-16):** built Angular and ran all frontend tests.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend run build && npm --prefix frontend test
+```
+
+Result: Angular production build succeeded and all 24 tests passed across four
+test files.
+
+**Executed (verbatim, 2026-12-16):** reran the complete backend suite with the
+previously skipped Redis-backed two-instance Socket.IO tests enabled.
+
+Working directory: repository root.
+
+```sh
+set -o pipefail; RUN_REALTIME_INTEGRATION_TESTS=1 npm --prefix backend test 2>&1 | tail -24
+```
+
+Result: all 68 tests passed, including authenticated cross-instance
+broadcasting and employee owner-only realtime delivery.
+
+**Executed (verbatim, 2026-12-16):** regenerated missing local-only secret
+material and revalidated Compose after adding the Grafana secret.
+
+Working directory: repository root.
+
+```sh
+sh scripts/init-local-development.sh && docker compose config --quiet
+```
+
+Result: secret initialization completed without printing credential values and
+Compose configuration validation succeeded.
+
+## OpenAPI, Swagger UI, and API contract implementation
+
+### Dependency installation
+
+**Executed (verbatim, 2026-12-16):** installed Ajv, Ajv formats, Swagger UI
+Express, and its type declarations in the backend.
+
+Working directory: repository root.
+
+```sh
+npm install --prefix backend ajv ajv-formats swagger-ui-express && npm install --prefix backend --save-dev @types/swagger-ui-express
+```
+
+Result: both installs succeeded; npm reported zero vulnerabilities. npm also
+printed pending install-script approval warnings for esbuild, fsevents,
+protobufjs, and `@scarf/scarf`.
+
+### Backend build
+
+**Executed (verbatim, 2026-12-16):** compiled the backend TypeScript after
+adding the OpenAPI definition and runtime schema validation.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend run build
+```
+
+Result: TypeScript compilation succeeded.
+
+### Backend tests
+
+**Executed (verbatim, 2026-12-16):** ran the complete backend suite, including
+the new OpenAPI contract tests.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend test
+```
+
+Result: 59 tests passed, zero failed, and the opt-in Redis-backed realtime
+integration test was skipped because its opt-in environment flag was not set.
+
+### Angular compatibility checks
+
+**Executed (verbatim, 2026-12-16):** built the existing Angular frontend after
+the backend contract changes.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend run build
+```
+
+Result: Angular production build succeeded.
+
+**Executed (verbatim, 2026-12-16):** ran the complete Angular test suite.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend test
+```
+
+Result: both test files passed; all 17 tests passed.
+
+### Docker deployment and live verification
+
+**Executed (verbatim, 2026-12-16):** built the API image and recreated the API
+container with the initial OpenAPI implementation.
+
+Working directory: repository root.
+
+```sh
+docker compose up --build -d api
+```
+
+Result: API image built successfully; YugabyteDB, Kafka, Redis, Keycloak, and
+Jaeger dependencies were healthy and the API container started.
+
+**Executed (script reproduced, 2026-12-16):** verified the OpenAPI document,
+Swagger UI, health endpoints, and live request create/list/decision/conflict
+workflow.
+
+Working directory: repository root.
+
+```sh
+node <<'NODE'
+(async () => {
+  const base = 'http://localhost:3000';
+  const specResponse = await fetch(`${base}/api-docs/openapi.json`);
+  const spec = await specResponse.json();
+  if (specResponse.status !== 200 || spec.openapi !== '3.1.0') throw new Error('OpenAPI spec unavailable');
+  const docs = await fetch(`${base}/api-docs/`);
+  if (docs.status !== 200 || !(await docs.text()).includes('swagger-ui')) throw new Error('Swagger UI unavailable');
+  const live = await fetch(`${base}/health/live`);
+  if (live.status !== 200) throw new Error(`Liveness ${live.status}`);
+  const ready = await fetch(`${base}/health/ready`);
+  if (ready.status !== 200) throw new Error(`Readiness ${ready.status}`);
+  const correlationId = `openapi.live.${Date.now()}`;
+  const created = await fetch(`${base}/api/requests`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'X-Correlation-ID': correlationId },
+    body: JSON.stringify({ title: 'OpenAPI live contract verification', created_by: '08f2e451-73de-4ac6-9b2d-42bc71c3a799' })
+  });
+  if (created.status !== 201 || created.headers.get('X-Correlation-ID') !== correlationId) throw new Error(`Create ${created.status}`);
+  const request = await created.json();
+  const listed = await fetch(`${base}/api/requests?page=1&pageSize=20&search=OpenAPI%20live%20contract`);
+  const list = await listed.json();
+  if (listed.status !== 200 || !list.records.some(item => item.id === request.id)) throw new Error(`List ${listed.status}`);
+  const updated = await fetch(`${base}/api/requests/${request.id}/status`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'APPROVED' })
+  });
+  if (updated.status !== 200 || (await updated.json()).status !== 'APPROVED') throw new Error(`Patch ${updated.status}`);
+  const conflict = await fetch(`${base}/api/requests/${request.id}/status`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'REJECTED' })
+  });
+  if (conflict.status !== 409) throw new Error(`Conflict ${conflict.status}`);
+  console.log(JSON.stringify({ openApi: '3.1.0', swaggerUi: docs.status, liveness: live.status, readiness: ready.status, create: created.status, list: listed.status, transition: updated.status, conflict: conflict.status, correlationIdReturned: true }));
+})().catch(error => { console.error(error); process.exitCode = 1; });
+NODE
+```
+
+Result: OpenAPI 3.1.0 and Swagger UI were available; liveness/readiness
+returned 200; create/list/transition returned 201/200/200; a second transition
+returned 409; the requested correlation ID was returned.
+
+### Final backend validation after contract refinement
+
+**Executed (verbatim, 2026-12-16):** rebuilt and reran the backend suite after
+aligning list-query validation with the existing trim behavior.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend run build && npm --prefix backend test
+```
+
+Result: compilation succeeded and all 59 counted backend tests passed with zero
+failures. The opt-in Socket.IO/Redis integration suite was reported as skipped
+because `RUN_REALTIME_INTEGRATION_TESTS` was not enabled.
+
+**Executed (verbatim, 2026-12-16):** rebuilt the API image after the final
+list-query compatibility adjustment.
+
+Working directory: repository root.
+
+```sh
+docker compose up --build -d api
+```
+
+Result: the final API image compiled and the API container started.
+
+**Executed (verbatim, 2026-12-16):** smoke-tested the final container's OpenAPI
+document, Swagger UI, readiness, and whitespace-only search compatibility.
+
+Working directory: repository root.
+
+```sh
+curl -fsS http://localhost:3000/api-docs/openapi.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s);if(d.openapi!=="3.1.0")process.exit(1);console.log(`OpenAPI ${d.openapi}; ${Object.keys(d.paths).length} documented paths`)})' && curl -fsS http://localhost:3000/api-docs/ | grep -q 'swagger-ui' && printf 'Swagger UI: available\n' && curl -fsS http://localhost:3000/health/ready && printf '\nList contract: ' && curl -fsS 'http://localhost:3000/api/requests?page=1&pageSize=1&search=%20%20' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s);if(!Array.isArray(d.records)||!d.pagination)process.exit(1);console.log("valid response")})'
+```
+
+Result: the final image served OpenAPI 3.1.0 with seven documented paths,
+Swagger UI, and a valid list response for a whitespace-only search. Readiness
+was HTTP 200; Redis was initially reported as degraded after container startup.
+
+The schema-validator cache was added after the previous build. The final image
+was rebuilt and restarted with:
+
+```sh
+docker compose up --build -d api
+```
+
+Result: the API image compiled and the API container restarted successfully.
+
+**Executed (verbatim, 2026-12-16):** reran the API build and full backend suite
+after adding cached runtime schema validators.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend run build && npm --prefix backend test
+```
+
+Result: compilation succeeded and all 59 counted backend tests passed with no
+failures; the opt-in realtime integration suite remained skipped. The
+`git diff --check` command also exited successfully at this validation point.
+
+The final container image was then rebuilt:
+
+```sh
+docker compose up --build -d api
+```
+
+Result: the API image compiled and the API container restarted successfully.
+
+**Executed (verbatim, 2026-12-16):** verified the final deployed specification,
+Swagger UI, readiness, and read response.
+
+Working directory: repository root.
+
+```sh
+curl -fsS http://localhost:3000/api-docs/openapi.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s);if(d.openapi!=="3.1.0")process.exit(1);console.log(`OpenAPI ${d.openapi}; ${Object.keys(d.paths).length} documented paths`)})' && curl -fsS http://localhost:3000/api-docs/ | grep -q 'swagger-ui' && printf 'Swagger UI: available\n' && curl -fsS http://localhost:3000/health/ready && printf '\nList contract: ' && curl -fsS 'http://localhost:3000/api/requests?page=1&pageSize=1&search=%20%20' | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s);if(!Array.isArray(d.records)||!d.pagination)process.exit(1);console.log("valid response")})'
+```
+
+Result: OpenAPI 3.1.0 with seven paths, Swagger UI, readiness HTTP 200, and a
+valid paginated response. Redis was initially degraded during API startup.
+
+**Executed (verbatim, 2026-12-16):** warmed the primary Redis client and
+confirmed all readiness dependencies recovered.
+
+Working directory: repository root.
+
+```sh
+curl -fsS 'http://localhost:3000/api/requests?page=1&pageSize=1' >/dev/null && curl -fsS http://localhost:3000/health/ready
+```
+
+Result: API readiness returned `ready`; YugabyteDB and Redis both reported
+`ready`.
+
+**Executed (verbatim, 2026-12-16):** checked readiness after the final backend
+validation.
+
+Working directory: repository root.
+
+```sh
+curl -fsS http://localhost:3000/health/ready
+```
+
+Result: readiness returned `ready`; YugabyteDB and Redis both reported
+`ready`.
+
+**Executed (verbatim, 2026-12-16):** checked whitespace in tracked and
+untracked changes.
+
+Working directory: repository root.
+
+```sh
+git diff --check
+```
+
+Result: exited successfully with no reported whitespace errors.
+
+## Final Keycloak live deployment and verification
+
+### Deployment and database migration
+
+**Executed (verbatim, 2026-12-17):** built and started the Keycloak-protected
+stack, including both API instances, frontend, observability services, and the
+realtime-test profile.
+
+Working directory: repository root.
+
+```sh
+docker compose --profile realtime-test up --build -d
+```
+
+Result: Compose built the API, secondary API, consumer, and frontend images;
+Keycloak, both API instances, and the supporting services started successfully.
+
+**Executed (verbatim, 2026-12-17):** applied the pending owner-index migration
+to YugabyteDB.
+
+Working directory: repository root.
+
+```sh
+docker compose exec -T api npm run migrate
+```
+
+Result: migrations 001–004 were already applied; migration
+`005_add_request_owner_index.sql` was applied successfully.
+
+**Executed (verbatim, 2026-12-17):** provisioned the local role users from
+ignored `.env` values.
+
+Working directory: repository root.
+
+```sh
+sh scripts/provision-keycloak-test-users.sh
+```
+
+Result: Keycloak created the EMPLOYEE, APPROVER, and ADMIN accounts. Values of
+credentials were not printed. The initial provisioning needed a follow-up
+profile fix documented below before password-grant live verification succeeded.
+
+### Live setup troubleshooting
+
+**Executed (verbatim, 2026-12-17):** checked health endpoints, OpenAPI
+availability, and unauthenticated API access. The first readiness probe
+mistakenly targeted port 3001, which is Grafana; the second command correctly
+found that the protected request endpoint returns 401, causing `curl --fail`
+to exit with status 22 as expected.
+
+Working directory: repository root.
+
+```sh
+curl --silent --show-error --fail http://localhost:3000/health/live && printf '\n' && curl --silent --show-error --fail http://localhost:3001/health/ready
+curl --silent --show-error --fail http://localhost:3000/api-docs/openapi.json -o /dev/null -w 'OpenAPI HTTP %{http_code}\n' && curl --silent --show-error --fail http://localhost:3000/api/requests -o /dev/null -w 'Unauthenticated request HTTP %{http_code}\n'
+docker compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Ports}}'
+```
+
+Result: liveness returned `{"status":"ok"}`; port 3001 redirected to the Grafana
+login page. OpenAPI returned 200 and anonymous `/api/requests` returned 401.
+`docker compose ps` identified the second API at port 3002 and Grafana at 3001.
+
+**Executed (verbatim, 2026-12-17):** attempted password-grant authentication
+for all three newly provisioned test users as part of the first end-to-end live
+RBAC check. The check stopped at the first user before making any API call.
+
+Working directory: repository root.
+
+```sh
+set -a; . ./.env; set +a; node --input-type=module -e '
+import assert from "node:assert/strict";
+const origin = "http://localhost:8080/realms/flowops/protocol/openid-connect/token";
+const users = [
+  ["EMPLOYEE", process.env.FLOWOPS_EMPLOYEE_USERNAME, process.env.FLOWOPS_EMPLOYEE_PASSWORD],
+  ["APPROVER", process.env.FLOWOPS_APPROVER_USERNAME, process.env.FLOWOPS_APPROVER_PASSWORD],
+  ["ADMIN", process.env.FLOWOPS_ADMIN_USERNAME, process.env.FLOWOPS_ADMIN_PASSWORD]
+];
+const tokens = {};
+for (const [role, username, password] of users) {
+  const form = new URLSearchParams({ client_id: "flowops-angular", grant_type: "password", username, password });
+  const response = await fetch(origin, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form });
+  assert.equal(response.status, 200, `${role} token issuance failed: ${response.status}`);
+  tokens[role] = (await response.json()).access_token;
+}
+const call = (base, path, token, options = {}) => fetch(`${base}${path}`, { ...options, headers: { ...(options.headers || {}), ...(token ? { authorization: `Bearer ${token}` } : {}) } });
+for (const base of ["http://localhost:3000", "http://localhost:3002"]) assert.equal((await call(base, "/api/requests")).status, 401);
+const title = `Live RBAC verification ${Date.now()}`;
+const createdResponse = await call("http://localhost:3000", "/api/requests", tokens.EMPLOYEE, { method: "POST", headers: { "content-type": "application/json", "x-correlation-id": "rbac-live-check" }, body: JSON.stringify({ title, description: "Two-instance authenticated workflow" }) });
+assert.equal(createdResponse.status, 201, `employee create failed: ${createdResponse.status}`);
+assert.equal(createdResponse.headers.get("x-correlation-id"), "rbac-live-check");
+const created = await createdResponse.json();
+const employeeList = await call("http://localhost:3002", "/api/requests?search=" + encodeURIComponent(title), tokens.EMPLOYEE);
+assert.equal(employeeList.status, 200);
+assert((await employeeList.json()).records.some((item) => item.id === created.id));
+assert.equal((await call("http://localhost:3000", "/api/requests", tokens.APPROVER, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "forbidden" }) })).status, 403);
+assert.equal((await call("http://localhost:3002", `/api/requests/${created.id}/status`, tokens.EMPLOYEE, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "APPROVED" }) })).status, 403);
+const decision = await call("http://localhost:3002", `/api/requests/${created.id}/status`, tokens.APPROVER, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "APPROVED" }) });
+assert.equal(decision.status, 200, `approver decision failed: ${decision.status}`);
+assert.equal((await call("http://localhost:3000", "/metrics", tokens.ADMIN)).status, 200);
+console.log("PASS: role tokens issued; both API instances reject anonymous access; employee create/owner-read, forbidden role actions, approver decision, correlation propagation, and admin metrics verified.");
+'
+```
+
+Result: employee token issuance returned HTTP 400 with `invalid_grant` /
+`Account is not fully set up`. No access token or credential was printed. The
+Keycloak logs and profile metadata showed that local user profiles require
+email, first name, and last name.
+
+**Executed (verbatim, 2026-12-17):** checked Keycloak startup logs, provisioned
+user profile metadata, credential metadata, and the password-setting CLI
+options while diagnosing the login failure.
+
+Working directory: repository root.
+
+```sh
+docker compose logs --no-color --tail=80 keycloak
+docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh get users -r flowops -q username=flowops-employee --config /tmp/flowops-kcadm.config
+docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh get users/389475a6-8ee2-4cc3-bb5c-890c8c4e973b/credentials -r flowops --config /tmp/flowops-kcadm.config
+docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh set-password --help
+docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh get realms/flowops --config /tmp/flowops-kcadm.config | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k:d.get(k) for k in ("verifyEmail","registrationEmailAsUsername","requiredCredentials","requiredActions","userProfileEnabled")})'
+docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh get realms/flowops/users/profile --config /tmp/flowops-kcadm.config
+```
+
+Result: the password credential existed and no explicit required action was
+set; realm profile metadata required `email`, `firstName`, and `lastName`.
+Keycloak reported that email verification was disabled at realm level.
+
+**Executed (verbatim, 2026-12-17):** tested whether completing the employee
+profile alone resolved password-grant authentication.
+
+Working directory: repository root.
+
+```sh
+docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh update users/389475a6-8ee2-4cc3-bb5c-890c8c4e973b -r flowops -s firstName=FlowOps -s lastName=Employee -s emailVerified=true --config /tmp/flowops-kcadm.config >/dev/null && set -a && . ./.env && set +a && node --input-type=module -e 'const body = new URLSearchParams({ client_id: "flowops-angular", grant_type: "password", username: process.env.FLOWOPS_EMPLOYEE_USERNAME, password: process.env.FLOWOPS_EMPLOYEE_PASSWORD }); const response = await fetch("http://localhost:8080/realms/flowops/protocol/openid-connect/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body }); console.log(`HTTP ${response.status}: ${response.ok ? "token issued" : await response.text()}`);'
+```
+
+Result: login still returned `invalid_grant` because the required email
+attribute was missing. No credentials were emitted.
+
+### Provisioning fix and successful live workflow
+
+The provisioning script now assigns each local test identity a role-scoped
+`@flowops.invalid` email plus first/last names and marks the local email
+verified. These reserved-domain values are profile metadata, not login
+credentials. Rerunning provisioning completed existing users without
+displaying their password values.
+
+**Executed (verbatim, 2026-12-17):** reapplied the corrected local user
+provisioning script.
+
+Working directory: repository root.
+
+```sh
+sh scripts/provision-keycloak-test-users.sh
+```
+
+Result: EMPLOYEE, APPROVER, and ADMIN local identities were updated
+successfully; credentials were not printed.
+
+**Executed (verbatim, 2026-12-17):** obtained temporary access tokens in
+memory from local `.env` values and verified the complete authenticated
+workflow across both API instances. Neither passwords nor tokens were printed
+or recorded.
+
+Working directory: repository root.
+
+```sh
+set -a; . ./.env; set +a; node --input-type=module -e '
+import assert from "node:assert/strict";
+const tokenUrl = "http://localhost:8080/realms/flowops/protocol/openid-connect/token";
+const users = [["EMPLOYEE", process.env.FLOWOPS_EMPLOYEE_USERNAME, process.env.FLOWOPS_EMPLOYEE_PASSWORD], ["APPROVER", process.env.FLOWOPS_APPROVER_USERNAME, process.env.FLOWOPS_APPROVER_PASSWORD], ["ADMIN", process.env.FLOWOPS_ADMIN_USERNAME, process.env.FLOWOPS_ADMIN_PASSWORD]];
+const tokens = {};
+for (const [role, username, password] of users) {
+  const form = new URLSearchParams({ client_id: "flowops-angular", grant_type: "password", username, password });
+  const response = await fetch(tokenUrl, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form });
+  assert.equal(response.status, 200, `${role} token issuance failed: ${response.status}`);
+  tokens[role] = (await response.json()).access_token;
+}
+const call = (base, path, token, options = {}) => fetch(`${base}${path}`, { ...options, headers: { ...(options.headers || {}), ...(token ? { authorization: `Bearer ${token}` } : {}) } });
+for (const base of ["http://localhost:3000", "http://localhost:3002"]) assert.equal((await call(base, "/api/requests")).status, 401);
+const title = `Live RBAC verification ${Date.now()}`;
+const createdResponse = await call("http://localhost:3000", "/api/requests", tokens.EMPLOYEE, { method: "POST", headers: { "content-type": "application/json", "x-correlation-id": "rbac-live-check" }, body: JSON.stringify({ title, description: "Two-instance authenticated workflow" }) });
+assert.equal(createdResponse.status, 201, `employee create failed: ${createdResponse.status}`);
+assert.equal(createdResponse.headers.get("x-correlation-id"), "rbac-live-check");
+const created = await createdResponse.json();
+const employeeList = await call("http://localhost:3002", "/api/requests?search=" + encodeURIComponent(title), tokens.EMPLOYEE);
+assert.equal(employeeList.status, 200);
+assert((await employeeList.json()).records.some((item) => item.id === created.id));
+assert.equal((await call("http://localhost:3000", "/api/requests", tokens.APPROVER, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "forbidden" }) })).status, 403);
+assert.equal((await call("http://localhost:3002", `/api/requests/${created.id}/status`, tokens.EMPLOYEE, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "APPROVED" }) })).status, 403);
+const decision = await call("http://localhost:3002", `/api/requests/${created.id}/status`, tokens.APPROVER, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: "APPROVED" }) });
+assert.equal(decision.status, 200, `approver decision failed: ${decision.status}`);
+assert.equal((await call("http://localhost:3000", "/metrics", tokens.ADMIN)).status, 200);
+console.log("PASS: role tokens issued; both API instances reject anonymous access; employee create/owner-read, forbidden role actions, approver decision, correlation propagation, and admin metrics verified.");
+'
+```
+
+Result: passed. EMPLOYEE, APPROVER, and ADMIN tokens were issued; anonymous
+requests returned 401 on both instances; employee creation on the primary
+returned 201 and the owner-scoped record was visible on the secondary;
+unauthorized role actions returned 403; the approver successfully approved
+the request through the secondary instance; the correlation ID propagated;
+ADMIN metrics access returned 200.
+
+**Executed (verbatim, 2026-12-17):** verified both API instances' liveness,
+readiness, anonymous metrics protection, and Prometheus target health.
+
+Working directory: repository root.
+
+```sh
+for port in 3000 3002; do printf 'API %s live=' "$port"; curl -sS -o /dev/null -w '%{http_code}\n' "http://localhost:$port/health/live"; printf 'API %s ready=' "$port"; curl -sS -o /dev/null -w '%{http_code}\n' "http://localhost:$port/health/ready"; printf 'API %s metrics anonymous=' "$port"; curl -sS -o /dev/null -w '%{http_code}\n' "http://localhost:$port/metrics"; done; printf 'Prometheus targets: '; curl -sS http://localhost:9090/api/v1/targets | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const t=JSON.parse(s).data.activeTargets;console.log(t.map(x=>`${x.labels.job}:${x.health}`).join(", "));if(!t.length||t.some(x=>x.health!=="up"))process.exit(1)})'
+```
+
+Result: liveness and readiness returned 200 on both API instances; anonymous
+metrics returned 401 on both; `flowops-api` and Prometheus scrape targets were
+healthy.
+
+### Final automated validation
+
+**Executed (verbatim, 2026-12-17):** ran the complete backend suite with the
+previously skipped Redis-backed, two-instance realtime tests enabled.
+
+Working directory: repository root.
+
+```sh
+RUN_REALTIME_INTEGRATION_TESTS=1 npm --prefix backend test
+```
+
+Result: all 68 backend, OpenAPI contract, authentication, and realtime
+integration tests passed; zero failed.
+
+**Executed (verbatim, 2026-12-17):** rebuilt Angular after the Keycloak
+interceptor, route guard, and role-aware UI changes.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend run build
+```
+
+Result: Angular production build succeeded.
+
+**Executed (verbatim, 2026-12-17):** ran all Angular tests.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend test
+```
+
+Result: all 24 tests across four files passed.
+
+**Executed (verbatim, 2026-12-17):** checked whitespace after the RBAC live
+verification changes.
+
+Working directory: repository root.
+
+```sh
+git diff --check && git status --short
+```
+
+Result: whitespace check exited successfully with no reported errors. Git
+status also listed unrelated staged/deleted Maven archetype entries; no cleanup
+or staging was performed.
+
+## Step 22 TODO review and final verification
+
+**Executed (verbatim, 2026-12-16):** rebuilt the backend and ran its full test
+suite, including the opt-in two-instance realtime tests.
+
+Working directory: repository root.
+
+```sh
+set -o pipefail; npm --prefix backend run build && RUN_REALTIME_INTEGRATION_TESTS=1 npm --prefix backend test 2>&1 | tail -18
+```
+
+Result: backend TypeScript build succeeded and all 68 tests passed (16 suites,
+zero failures or skips).
+
+**Executed (verbatim, 2026-12-16):** rebuilt Angular and ran all frontend tests.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend run build && npm --prefix frontend test
+```
+
+Result: Angular production build succeeded and all 24 tests across four files
+passed.
+
+**Executed (verbatim, 2026-12-16):** revalidated Compose and live public,
+protected, readiness, OpenAPI, and Prometheus endpoints on both API instances.
+
+Working directory: repository root.
+
+```sh
+docker compose config --quiet && for port in 3000 3002; do printf 'API %s live=' "$port"; curl -sS -o /dev/null -w '%{http_code}\n' "http://localhost:$port/health/live"; printf 'API %s ready=' "$port"; curl -sS -o /dev/null -w '%{http_code}\n' "http://localhost:$port/health/ready"; printf 'API %s anonymous requests=' "$port"; curl -sS -o /dev/null -w '%{http_code}\n' "http://localhost:$port/api/requests"; done; printf 'OpenAPI='; curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:3000/api-docs/openapi.json; printf 'Prometheus targets: '; curl -sS http://localhost:9090/api/v1/targets | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const t=JSON.parse(s).data.activeTargets;console.log(t.map(x=>`${x.labels.job}:${x.health}`).join(", "));if(!t.length||t.some(x=>x.health!=="up"))process.exit(1)})'
+```
+
+Result: Compose configuration was valid. Both APIs returned 200 for liveness
+and readiness and 401 for anonymous request listing; OpenAPI returned 200;
+Prometheus and the `flowops-api` scrape targets were up.
+
+**Executed (verbatim, 2026-12-16):** issued local Keycloak role tokens in
+memory and exercised authenticated access across both API instances. The
+command did not print or persist tokens or passwords.
+
+Working directory: repository root.
+
+```sh
+set -a; . ./.env; set +a; node --input-type=module -e '
+import assert from "node:assert/strict";
+const tokenUrl="http://localhost:8080/realms/flowops/protocol/openid-connect/token";
+const accounts=[["EMPLOYEE",process.env.FLOWOPS_EMPLOYEE_USERNAME,process.env.FLOWOPS_EMPLOYEE_PASSWORD],["APPROVER",process.env.FLOWOPS_APPROVER_USERNAME,process.env.FLOWOPS_APPROVER_PASSWORD],["ADMIN",process.env.FLOWOPS_ADMIN_USERNAME,process.env.FLOWOPS_ADMIN_PASSWORD]];
+const tokens={};
+for(const [role,username,password] of accounts){const r=await fetch(tokenUrl,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:"flowops-angular",grant_type:"password",username,password})});assert.equal(r.status,200,`${role} grant failed (${r.status})`);tokens[role]=(await r.json()).access_token;}
+const api=(port,path,token,options={})=>fetch(`http://localhost:${port}${path}`,{...options,headers:{...(options.headers||{}),...(token?{authorization:`Bearer ${token}`}:{})}});
+for(const port of [3000,3002])assert.equal((await api(port,"/api/requests")).status,401);
+const title=`Step 22 live review ${Date.now()}`;
+const created=await api(3000,"/api/requests",tokens.EMPLOYEE,{method:"POST",headers:{"content-type":"application/json","x-correlation-id":"step22-review"},body:JSON.stringify({title})});assert.equal(created.status,201);assert.equal(created.headers.get("x-correlation-id"),"step22-review");const record=await created.json();
+const ownerList=await api(3002,`/api/requests?search=${encodeURIComponent(title)}`,tokens.EMPLOYEE);assert.equal(ownerList.status,200);assert((await ownerList.json()).records.some(x=>x.id===record.id));
+assert.equal((await api(3000,"/api/requests",tokens.APPROVER,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title:"forbidden"})})).status,403);
+assert.equal((await api(3002,`/api/requests/${record.id}/status`,tokens.EMPLOYEE,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status:"APPROVED"})})).status,403);
+assert.equal((await api(3002,`/api/requests/${record.id}/status`,tokens.APPROVER,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status:"APPROVED"})})).status,200);
+assert.equal((await api(3000,"/metrics",tokens.ADMIN)).status,200);
+console.log("PASS: Keycloak role tokens; API 3000/3002 auth; employee create and owner read; role denials; approver decision; correlation ID; ADMIN metrics.");
+'
+```
+
+Result: all assertions passed. Both instances rejected anonymous API calls;
+EMPLOYEE created a request on the primary and read the owner-scoped record from
+the secondary; forbidden role operations returned 403; APPROVER completed the
+decision on the secondary; correlation ID propagation was verified; ADMIN
+metrics access returned 200.
+
+## GitHub Actions CI/CD implementation
+
+### Lint tooling and dependency security checks
+
+**Executed (verbatim, 2026-12-16):** checked local Node, npm, and Docker
+versions and inspected the backend/frontend manifests and image contexts before
+designing CI.
+
+Working directory: repository root.
+
+```sh
+node --version && npm --version && docker --version && docker compose version
+git status --short && find backend frontend -maxdepth 2 -name Dockerfile -o -name '.dockerignore'
+```
+
+Result: Node `v22.13.1`, npm `11.16.0`, Docker `29.1.2`, and Docker Compose
+`v2.40.3` were available. Both app Dockerfiles and `.dockerignore` files were
+present. Git status also showed pre-existing staged/deleted Maven archetype
+files; they were not modified as part of this task.
+
+**Executed (verbatim, 2026-12-16):** installed ESLint and TypeScript lint
+packages for the API, and Angular-aware ESLint packages for the frontend.
+
+Working directory: repository root.
+
+```sh
+npm install --prefix backend --save-dev eslint @eslint/js typescript-eslint && npm install --prefix frontend --save-dev eslint @eslint/js typescript-eslint angular-eslint
+```
+
+Result: both installs completed. npm reported zero backend package
+vulnerabilities and 16 frontend findings (15 moderate, one high). The selected
+Angular ESLint 22 release also warned that its Angular DevKit dependency
+required a newer Node version than the local runtime.
+
+**Executed (verbatim, 2026-12-16):** checked the Angular ESLint release line
+and selected the version compatible with Angular 21.
+
+Working directory: repository root.
+
+```sh
+npm view angular-eslint@21 version --json | tail -8 && npm view angular-eslint@21.5.0 peerDependencies --json
+npm view angular-eslint@21.4.0 peerDependencies --json && npm view angular-eslint@21.4.0 dependencies --json
+npm install --prefix frontend --save-dev angular-eslint@21.4.0 && npm audit fix --prefix frontend
+```
+
+Result: the first probe's `21.5.0` lookup returned 404; the published
+compatible release was `21.4.0`, requiring Angular CLI 21. The install removed
+the incompatible Angular ESLint 22 tree. A non-forced audit fix did not fully
+resolve the older Angular toolchain's findings and reported 19 findings,
+including one high severity.
+
+**Executed (verbatim, 2026-12-16):** added package-level lint commands.
+
+Working directory: repository root.
+
+```sh
+npm pkg set --prefix backend scripts.lint='eslint src' && npm pkg set --prefix frontend scripts.lint='eslint src'
+```
+
+Result: the backend and frontend `lint` scripts were added to their manifests.
+
+**Executed (verbatim, 2026-12-16):** ran the first lint passes to expose
+existing lint issues and validate the frontend rules.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend run lint
+npm --prefix frontend run lint
+```
+
+Result: Angular TypeScript and template lint passed. Initial backend lint
+reported 10 existing unused-import/underscore-argument and type-style findings.
+The lint config was adjusted for intentionally unused underscore-prefixed
+parameters and Express augmentation; unused imports were removed. Both lint
+commands then passed.
+
+**Executed (verbatim, 2026-12-16):** examined npm audit output and the frontend
+transitive dependency tree during remediation.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend audit --json > /tmp/flowops-frontend-audit.json; node -e 'const a=require("/tmp/flowops-frontend-audit.json"); console.log(JSON.stringify(a.metadata.vulnerabilities)); for (const [name,v] of Object.entries(a.vulnerabilities||{})) console.log(`${name}: ${v.severity} direct=${v.isDirect} fix=${JSON.stringify(v.fixAvailable)}`)'
+npm --prefix backend audit --json > /tmp/flowops-backend-audit.json; node -e 'const a=require("/tmp/flowops-backend-audit.json"); console.log(JSON.stringify(a.metadata.vulnerabilities)); for (const [name,v] of Object.entries(a.vulnerabilities||{})) console.log(`${name}: ${v.severity} direct=${v.isDirect} fix=${JSON.stringify(v.fixAvailable)}`)'
+npm --prefix frontend ls eslint typescript-eslint @eslint/js angular-eslint --depth=0
+npm --prefix backend ls eslint typescript-eslint @eslint/js --depth=0
+npm --prefix frontend ls tar glob --all --parseable | tail -25
+npm view tar version && npm view tar@8.0.2 engines --json
+```
+
+Result: backend dependencies had no audit findings. Frontend findings were
+transitive development-toolchain issues; npm's suggested forced fix would
+upgrade Angular 21 tooling to Angular 22 and was not applied. The installed
+Angular ESLint version matched Angular 21. npm metadata showed a patched `tar`
+release compatible with the project's Node 22 runtime.
+
+**Executed (verbatim, 2026-12-16):** pinned the frontend's transitive `tar`
+dependency to a patched release and refreshed the lockfile.
+
+Working directory: repository root.
+
+```sh
+npm pkg set --prefix frontend 'overrides.tar=^8.1.9' && npm install --prefix frontend
+```
+
+Result: the high-severity `tar` advisory was removed without a forced Angular
+major upgrade. The remaining frontend npm findings were moderate severity.
+
+### Workflow authoring and configuration validation
+
+The CI workflow runs backend and frontend lint/build/test/audit jobs, a
+Docker Compose integration job with migrations and opt-in authenticated
+realtime tests, pull-request dependency review, GitHub workflow linting, and
+validation-gated local image builds/security scans. No image publishing or AWS
+deployment is configured. CI-only Compose credentials are generated
+ephemerally by the existing local initialization script; no repository secret
+values are embedded.
+
+**Executed (verbatim, 2026-12-16):** checked the installed linter rule schema,
+configured lint scripts, and verified clean npm lockfile installs.
+
+Working directory: repository root.
+
+```sh
+node --input-type=module -e 'import noEmpty from "./backend/node_modules/@typescript-eslint/eslint-plugin/dist/rules/no-empty-object-type.js"; console.log(JSON.stringify(noEmpty.default.meta.schema,null,2))'
+npm --prefix backend run lint
+npm --prefix frontend run lint
+npm ci --prefix backend
+npm ci --prefix frontend
+```
+
+Result: the rule schema showed the accepted empty-interface options, and the
+backend/frontend lint commands passed after configuration adjustments. Both
+`npm ci` installs completed from their lockfiles. The frontend install
+continued to report 18 moderate development dependency findings and no high
+finding after the `tar` override.
+
+**Executed (verbatim, 2026-12-16):** parsed the workflow and Dependabot YAML
+using local Ruby/Psych. The first parser invocation used an option unsupported
+by the installed Ruby 2.6 and failed; the corrected invocation found a quoted
+shell-command syntax error in the first workflow draft. The workflow was
+corrected and all YAML files parsed successfully.
+
+Working directory: repository root.
+
+```sh
+ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file, aliases: true); puts "parsed #{file}" }' .github/workflows/ci.yml .github/workflows/deploy-reusable.yml .github/dependabot.yml
+ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file); puts "parsed #{file}" }' .github/workflows/ci.yml .github/workflows/deploy-reusable.yml .github/dependabot.yml
+nl -ba .github/workflows/ci.yml | sed -n '145,155p'
+```
+
+Result: Ruby 2.6 rejected the `aliases:` keyword. The follow-up parser found
+the malformed quoted `actionlint` command, which was fixed. The final YAML
+parser run passed for CI, reusable deployment handoff, and Dependabot files.
+
+**Executed (verbatim, 2026-12-16):** confirmed Go was unavailable locally,
+downloaded a temporary macOS ARM64 `actionlint` release, and semantically
+validated both workflow definitions.
+
+Working directory: repository root.
+
+```sh
+go version && ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file, aliases: true); puts "parsed #{file}" }' .github/workflows/ci.yml .github/workflows/deploy-reusable.yml .github/dependabot.yml
+uname -s && uname -m && curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_darwin_arm64.tar.gz -o /tmp/flowops-actionlint.tar.gz && tar -xzf /tmp/flowops-actionlint.tar.gz -C /tmp actionlint && /tmp/actionlint -color .github/workflows/ci.yml .github/workflows/deploy-reusable.yml
+set -o pipefail; /tmp/actionlint -color .github/workflows/ci.yml .github/workflows/deploy-reusable.yml && git diff --check
+set -o pipefail; /tmp/actionlint -color .github/workflows/ci.yml .github/workflows/deploy-reusable.yml && ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file); puts "parsed #{file}" }' .github/workflows/ci.yml .github/workflows/deploy-reusable.yml .github/dependabot.yml
+```
+
+Result: Go was not installed, so the first chained probe stopped before YAML
+parsing. The temporary `actionlint` binary subsequently completed with no
+workflow diagnostics. Final actionlint and YAML parser checks passed.
+
+### Automated validation and image builds
+
+**Executed (verbatim, 2026-12-16):** ran the backend and frontend CI command
+sequences after clean installs.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend run lint && npm --prefix backend run build && npm --prefix backend test && npm --prefix backend audit --omit=dev --audit-level=high
+npm --prefix frontend run lint && npm --prefix frontend run build && npm --prefix frontend test && npm --prefix frontend audit --omit=dev --audit-level=high
+set -o pipefail; REDIS_URL=redis://localhost:6379 RUN_REALTIME_INTEGRATION_TESTS=1 npm --prefix backend test 2>&1 | tail -18
+npm --prefix backend audit --audit-level=high
+npm --prefix frontend audit --audit-level=high
+```
+
+Result: backend lint/build passed and the standard suite passed all 64 tests
+with no skips. The separate Redis-enabled run passed all 68 tests with no
+failures or skips. Frontend lint/build passed and all 24 tests across four
+files passed. Production-only audit commands reported zero vulnerabilities.
+The final all-dependency high-threshold audits exited successfully; backend
+reported zero findings, while frontend reported 18 moderate development
+toolchain findings and no high/critical findings. The workflow blocks on HIGH
+or CRITICAL npm audit findings and reviews newly introduced dependency changes.
+
+**Executed (verbatim, 2026-12-16):** built the first backend/frontend images
+and tested Trivy scanning. The initial concurrent scan calls shared one
+temporary cache and collided in Trivy's local BoltDB cache, so isolated caches
+were used for subsequent runs.
+
+Working directory: repository root.
+
+```sh
+docker build --tag flowops-ci-backend:local ./backend
+docker build --tag flowops-ci-frontend:local ./frontend
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /tmp/flowops-trivy-cache:/root/.cache aquasec/trivy:0.58.2 image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 flowops-ci-backend:local
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /tmp/flowops-trivy-cache:/root/.cache aquasec/trivy:0.58.2 image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 flowops-ci-frontend:local
+mkdir -p /tmp/flowops-trivy-api-cache /tmp/flowops-trivy-web-cache && set -o pipefail; docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /tmp/flowops-trivy-api-cache:/root/.cache aquasec/trivy:0.58.2 image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 flowops-ci-backend:local 2>&1 | tail -35
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /tmp/flowops-trivy-api-cache:/root/.cache -v /tmp/flowops-trivy-report:/out aquasec/trivy:0.58.2 image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 --format json --output /out/backend.json flowops-ci-backend:local && node -e 'const r=require("/tmp/flowops-trivy-report/backend.json"); for(const x of r.Results||[]) for(const v of x.Vulnerabilities||[]) console.log(`${x.Target}: ${v.PkgName}@${v.InstalledVersion} ${v.VulnerabilityID} ${v.Severity} fixed=${v.FixedVersion||"none"}`)'
+docker run --rm node:22-alpine sh -c 'npm install --global npm@latest && npm --version && node -p "require(\"/usr/local/lib/node_modules/npm/node_modules/tar/package.json\").version"'
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /tmp/flowops-trivy-api-cache:/root/.cache -v /tmp/flowops-trivy-report:/out aquasec/trivy:0.58.2 image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 --format json --output /out/backend-runtime.json flowops-ci-backend:local && node -e 'const r=require("/tmp/flowops-trivy-report/backend-runtime.json"); for(const x of r.Results||[]) for(const v of x.Vulnerabilities||[]) console.log(`${x.Target} ${v.PkgName}@${v.InstalledVersion} ${v.Severity} ${v.PkgPath||""}`)' | head -15
+```
+
+Result: the first image scan exposed fixable HIGH/CRITICAL packages in
+development tooling and npm bundled in the Node runtime, plus a patched
+BusyBox advisory in the initial Nginx image. Concurrent cache use caused a
+Trivy database lock panic; isolated cache paths resolved the scanner issue.
+Updating npm alone did not remove the vulnerable npm-bundled packages. The
+final image changes below remove these build-only tools from production
+runtimes and refresh Nginx Alpine packages.
+
+**Executed (verbatim, 2026-12-16):** rebuilt and scanned the hardened
+production images. The frontend base image was refreshed and its Alpine
+packages upgraded so the image scan could gate fixable advisories.
+
+Working directory: repository root.
+
+```sh
+docker build --tag flowops-ci-backend:local ./backend
+docker build --tag flowops-ci-frontend:local ./frontend
+docker pull nginx:alpine && docker build --pull --tag flowops-ci-frontend:local ./frontend
+docker build --pull --tag flowops-ci-frontend:local ./frontend
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /tmp/flowops-trivy-api-cache:/root/.cache aquasec/trivy:0.58.2 image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 flowops-ci-backend:local
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v /tmp/flowops-trivy-web-cache:/root/.cache aquasec/trivy:0.58.2 image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 flowops-ci-frontend:local
+```
+
+Result: backend and frontend images built successfully. Both final Trivy scans
+reported zero HIGH or CRITICAL vulnerabilities. The backend runtime image
+installs only production dependencies, removes npm after installation, and
+starts Node directly; the frontend image serves the Angular production build
+from Nginx and upgrades its Alpine packages.
+
+**Executed (verbatim, 2026-12-16):** validated the compiled migration runner
+and the production frontend's SPA routes in their built images.
+
+Working directory: repository root.
+
+```sh
+docker run --rm --network flowopsenterprise_default -e PGHOST=yugabyte -e PGPORT=5433 -e PGUSER=yugabyte -e PGDATABASE=yugabyte flowops-ci-backend:local node dist/migrations/run.js
+docker run --rm --detach --name flowops-ci-frontend-smoke -p 4201:4200 flowops-ci-frontend:local
+docker ps --filter name=flowops-ci-frontend-smoke --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' && docker logs --tail=30 flowops-ci-frontend-smoke
+docker inspect flowops-ci-frontend-smoke --format '{{json .State}}'
+curl --retry 5 --retry-connrefused --retry-delay 1 --fail --silent --show-error http://localhost:4201/ | grep -q '<app-root' && curl --retry 5 --retry-connrefused --retry-delay 1 --fail --silent --show-error http://localhost:4201/requests | grep -q '<app-root' && docker stop flowops-ci-frontend-smoke
+```
+
+Result: the compiled migration runner connected to local YugabyteDB and
+skipped all already-applied migrations. The first frontend curl raced Nginx
+startup and received a connection reset; the follow-up verified both `/` and
+the SPA `/requests` route and stopped the temporary test container.
+
+**Executed (verbatim, 2026-12-16):** smoke-tested API container startup and
+readiness using a read-only mount of the local ignored metrics token. No token
+contents were printed.
+
+Working directory: repository root.
+
+```sh
+docker run --rm --detach --name flowops-ci-api-smoke --network flowopsenterprise_default -p 3030:3000 -e PORT=3000 -e CORS_ORIGIN=http://localhost:4200 -e PGHOST=yugabyte -e PGPORT=5433 -e PGUSER=yugabyte -e PGDATABASE=yugabyte -e REDIS_URL=redis://redis:6379 -e KAFKA_BROKERS=kafka:9092 -e KAFKA_REQUESTS_TOPIC=flowops.request-events -e OUTBOX_POLL_INTERVAL_MS=1000 -e OTEL_SERVICE_NAME=flowops-api -e OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 -e AUTH_ISSUER=http://localhost:8080/realms/flowops -e AUTH_AUDIENCE=flowops-api -e AUTH_JWKS_URL=http://keycloak:8080/realms/flowops/protocol/openid-connect/certs -e METRICS_SCRAPE_TOKEN_FILE=/run/secrets/flowops_metrics_token -e SOCKET_AUTH_ISSUER=http://localhost:8080/realms/flowops -e SOCKET_AUTH_AUDIENCE=flowops-api -e SOCKET_AUTH_JWKS_URL=http://keycloak:8080/realms/flowops/protocol/openid-connect/certs -v /Users/ankitjain/Desktop/projects/FlowOpsEnterprise/.secrets/metrics-token:/run/secrets/flowops_metrics_token:ro flowops-ci-backend:local
+ curl --retry 8 --retry-connrefused --retry-delay 2 --silent --show-error --fail http://localhost:3030/health/ready
+ docker ps -a --filter name=flowops-ci-api-smoke --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' && docker logs --tail=80 flowops-ci-api-smoke
+ docker inspect flowops-ci-api-smoke --format '{{json .State}}'
+ curl --fail --silent --show-error http://localhost:3030/health/ready && printf '\n' && docker stop flowops-ci-api-smoke
+```
+
+Result: API container started and logged that its Socket.IO server and HTTP
+listener were ready. The first readiness probe raced startup and received
+connection resets; a later probe returned HTTP 200 with YugabyteDB ready and
+Redis degraded (the optional cache had not fully warmed). The temporary API
+container was stopped.
+
+**Executed (verbatim, 2026-12-16):** ran final Compose, workflow, and
+whitespace validation after documentation and Dockerfile updates.
+
+Working directory: repository root.
+
+```sh
+docker compose config --quiet
+set -o pipefail; /tmp/actionlint -color .github/workflows/ci.yml .github/workflows/deploy-reusable.yml && git diff --check
+ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file); puts "parsed #{file}" }' .github/workflows/ci.yml .github/workflows/deploy-reusable.yml .github/dependabot.yml
+git diff --check && git status --short && git diff --stat
+command -v actionlint || true; command -v ruby || true; command -v yq || true
+```
+
+Result: Compose configuration, actionlint, YAML parsing, and whitespace checks
+passed. The temporary actionlint binary was used directly because no `go`,
+`actionlint`, or `yq` executable was preinstalled.
+
+GitHub-hosted CI, dependency-review API execution on a real pull request, and
+SARIF upload were not run locally. The actual Actions workflow will execute
+those GitHub-only checks after push/PR. The local equivalents above verified
+lint, builds, tests, production audits, migration repeatability, Compose
+configuration, Docker builds, image scans, and production container smoke
+tests.
+
+**Executed (verbatim, 2026-12-16):** removed the temporary downloaded
+validator, audit JSON reports, and explicitly named Trivy cache/report
+directories created for this task.
+
+Working directory: repository root.
+
+```sh
+rm -f /tmp/flowops-actionlint /tmp/flowops-actionlint.tar.gz /tmp/flowops-frontend-audit.json /tmp/flowops-backend-audit.json && rm -rf /tmp/flowops-trivy-api-cache /tmp/flowops-trivy-web-cache /tmp/flowops-trivy-cache /tmp/flowops-trivy-report
+```
+
+Result: temporary task artifacts were removed. The local Compose stack was
+left running; only the named smoke-test containers were stopped.
+
+**Executed (verbatim, 2026-12-16):** performed the final workflow YAML,
+Compose, whitespace, and local-service availability checks.
+
+Working directory: repository root.
+
+```sh
+ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file); puts "parsed #{file}" }' .github/workflows/ci.yml .github/workflows/deploy-reusable.yml .github/dependabot.yml && docker compose config --quiet && git diff --check
+for port in 3000 3002; do printf 'API %s readiness=' "$port"; curl -sS -o /dev/null -w '%{http_code}\n' "http://localhost:$port/health/ready"; done; printf 'Frontend='; curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:4200/; docker ps --filter name=flowops-ci-api-smoke --filter name=flowops-ci-frontend-smoke --format '{{.Names}} {{.Status}}'
+```
+
+Result: all three YAML files parsed; Compose configuration and whitespace
+validation passed; the existing APIs at ports 3000/3002 and frontend at 4200
+returned HTTP 200. No task smoke-test containers remained running.
+
+**Executed (verbatim, 2026-12-16):** checked final worktree state and
+whitespace after updating this command log.
+
+Working directory: repository root.
+
+```sh
+git diff --check && git status --short
+```
+
+Result: whitespace check passed. The pre-existing staged/deleted Maven
+archetype entries remained untouched; project files for this work remained
+unstaged.

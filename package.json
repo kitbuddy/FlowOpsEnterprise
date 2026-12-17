@@ -1,0 +1,13 @@
+{
+  "name": "flowops-enterprise",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FlowOps Enterprise monorepo",
+  "scripts": {
+    "dev:api": "npm --prefix backend run dev",
+    "dev:web": "npm --prefix frontend run start",
+    "build:api": "npm --prefix backend run build",
+    "build:web": "npm --prefix frontend run build",
+    "start": "docker compose up --build"
+  }
+}

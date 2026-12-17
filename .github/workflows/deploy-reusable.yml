@@ -1,0 +1,55 @@
+name: Reusable deployment handoff
+
+on:
+  workflow_call:
+    inputs:
+      image-tag:
+        description: Image tag for future publication or deployment
+        required: true
+        type: string
+      target:
+        description: Future deployment target
+        required: false
+        default: kubernetes-eks
+        type: string
+      environment:
+        description: GitHub environment to use for future deployment approvals
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deployment-handoff:
+    name: Deployment handoff (not deployed)
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Validate deployment inputs
+        env:
+          IMAGE_TAG: ${{ inputs.image-tag }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          test -n "$IMAGE_TAG"
+          case "$TARGET" in
+            kubernetes|kubernetes-eks) ;;
+            *) echo "Unsupported deployment target: $TARGET" >&2; exit 1 ;;
+          esac
+
+      - name: Record future deployment handoff
+        env:
+          IMAGE_TAG: ${{ inputs.image-tag }}
+          TARGET: ${{ inputs.target }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          {
+            echo "## Deployment handoff prepared"
+            echo
+            echo "- Target: \`$TARGET\`"
+            echo "- GitHub environment: \`$ENVIRONMENT\`"
+            echo "- Validated image tag: \`$IMAGE_TAG\`"
+            echo
+            echo "No AWS credentials were requested and no deployment was performed."
+            echo "Add GitHub OIDC role assumption, EKS access, and Kubernetes rollout steps when deployment is authorized."
+          } >> "$GITHUB_STEP_SUMMARY"
