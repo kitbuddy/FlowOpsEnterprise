@@ -2645,5 +2645,87 @@ git status --short
 ```
 
 Result: `git diff --check` passed; only the lifecycle fix, Dependabot policy,
-and this command-history file are changed. Hosted CI and PR branch update
-verification follow the push.
+and this command-history file are changed.
+
+### Step 23 hosted verification and Dependabot disposition
+
+**Executed (verbatim, 2026-12-17):** checked the active branch and worktree
+before switching back to `main`.
+
+Working directory: repository root.
+
+```sh
+git status --short --branch && git branch --show-current
+git branch --list -vv && git status --porcelain=v1
+```
+
+Result: the worktree was clean. The active local branch was
+`copilot/rebase-dependabot-19`; the rebased PR branches were
+`copilot/rebase-dependabot-16` at `fce725c` and `copilot/rebase-dependabot-19`
+at `28bfb93`. The local PR branches showed tracking divergence after rebasing;
+no local edits were present.
+
+**Executed (verbatim, 2026-12-17):** inspected the latest history entries and
+returned the clean checkout to `main`.
+
+Working directory: repository root.
+
+```sh
+tail -n 120 docs/COMMAND_HISTORY.md
+git switch main && git status --short --branch
+```
+
+Result: `main` was checked out and matched `origin/main` at
+`f838e0f06c981112a6e604f7c09fb604e6db07b3`.
+
+**Executed (verbatim, 2026-12-17):** validated and reviewed the history diff.
+
+Working directory: repository root.
+
+```sh
+git diff --check && git status --short && git diff --stat && git diff -- docs/COMMAND_HISTORY.md
+```
+
+Result: whitespace validation passed; only `docs/COMMAND_HISTORY.md` was
+modified, with 61 insertions and two deletions before this note was added.
+
+**Executed (verbatim, 2026-12-17):** rechecked the final pre-commit working
+tree.
+
+Working directory: repository root.
+
+```sh
+git diff --check && git status --short --branch
+```
+
+Result: whitespace validation passed; `main` was clean except for the intended
+`docs/COMMAND_HISTORY.md` update.
+
+**GitHub-hosted verification (queried through GitHub integration; no terminal
+command was run for these operations):**
+
+| Target | Head commit | Workflow/check result |
+| --- | --- | --- |
+| `main`, run [#37](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/50107247188) | `f838e0f06c981112a6e604f7c09fb604e6db07b3` | Success. Backend, frontend, workflow validation, Compose integration, both image builds, and both Trivy scans passed. Dependency review was skipped for this push event. |
+| PR [#16](https://github.com/kitbuddy/FlowOpsEnterprise/pull/16), run [#38](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/50107292668) | `fce725c24d836f6fd408fc00ce4dcf83bc39eb73` | Success. Backend, frontend, workflow validation, dependency review, Compose integration, image builds, Trivy scans, and GitGuardian checks passed. The `zone.js` 0.16.4 change is compatible with the project's Angular 21 range. PR remains open and unmerged pending approval. |
+| PR [#19](https://github.com/kitbuddy/FlowOpsEnterprise/pull/19), run [#39](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/50107322450) | `28bfb9329f651992919ec7eaa136d646f9c6efc5` | Success. Backend, frontend, workflow validation, dependency review, Compose integration, image builds, Trivy scans, and GitGuardian checks passed. Local clean install, lint, build, and the full Redis-enabled backend suite also passed on `ioredis` 6.1.1. PR remains open and unmerged pending approval. |
+| PR [#17](https://github.com/kitbuddy/FlowOpsEnterprise/pull/17) | `d5a9a6a9a03bfb387ed7ce24fa041f16249ef951` | Deferred and left open/unmerged. Its CI install fails because `@opentelemetry/instrumentation-express@0.74.1` requires `@opentelemetry/api ^1.10.0`, while the proposed dependency tree resolves `1.9.1`. No compatible coordinated update was established. |
+| PR [#18](https://github.com/kitbuddy/FlowOpsEnterprise/pull/18) | `eb3664610ed1876bc8ad5074d2a3016e4057be98` | Closed without merging. Dependabot is configured to ignore Express semver-major version updates only; security updates remain enabled and Express 4 is retained on `main`. |
+
+No dependency PR was merged. The separate ioredis 6.2.0 PR #20 was observed
+but was outside the requested four PRs and was not changed.
+
+**Executed (verbatim, 2026-12-17):** published this history update and checked
+the resulting working tree.
+
+Working directory: repository root.
+
+```sh
+git diff --check
+git add docs/COMMAND_HISTORY.md && git diff --cached --check && git commit -m "Document Step 23 verification results" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+git push origin main
+git status --short --branch
+```
+
+Result: the history update was committed and pushed to `main`; the resulting
+commit and its GitHub Actions verification are recorded in the task handoff.
