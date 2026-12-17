@@ -1677,6 +1677,58 @@ Result: only direct Angular-related package version ranges changed to exact
 compatible Angular 21 versions; lockfile root metadata was regenerated to
 match.
 
-The verified fix is being committed and pushed to `main` to trigger GitHub
-Actions again. The new GitHub-hosted result will be reported separately from
-the local validation results above.
+The verified fix was committed and pushed to `main` to trigger GitHub Actions
+again. The GitHub-hosted result is reported separately from the local
+validation results above.
+
+**Executed (verbatim, 2026-12-16):** restored only the two tracked Angular
+cache artifacts modified by local lint/build/test execution.
+
+Working directory: repository root.
+
+```sh
+git restore -- frontend/.angular/cache/21.2.33/flowops-web/angular-compiler.db-lock frontend/.angular/cache/21.2.33/flowops-web/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/results.json && git status --short && git diff --check
+```
+
+Result: only the intended workflow, README command history, package manifest,
+and package lock changes remained.
+
+**Executed (verbatim, 2026-12-16):** staged only the Angular dependency fix,
+Trivy action tag correction, and requested command-history update, then
+committed and pushed them to the configured `origin` remote.
+
+Working directory: repository root.
+
+```sh
+git add .github/workflows/ci.yml frontend/package.json frontend/package-lock.json docs/COMMAND_HISTORY.md && git diff --cached --check && git diff --cached --stat && git commit -m "Pin Angular frontend dependencies to v21" -m "Use exact compatible Angular 21 framework and tooling versions, regenerate the npm lockfile, and fix the Trivy action tag blocking the existing image job. Document the CI investigation and local verification." -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" && git push origin main
+```
+
+Result: commit `6937b45` (`Pin Angular frontend dependencies to v21`) was
+created and pushed successfully from `adc4b10` to `origin/main`.
+
+**Executed (verbatim, 2026-12-16):** confirmed the pushed commit and inspected
+GitHub Actions runs on `main`.
+
+Working directory: repository root.
+
+```sh
+git status --short && git rev-parse --short HEAD && git log -1 --oneline
+```
+
+Result: HEAD was `6937b45`, the commit appeared in the local log, and the
+intended worktree was clean. At the time of the first Actions query after the
+push, GitHub still listed only the prior run for `adc4b10`; the new hosted
+workflow run had not yet appeared. Local npm/Docker verification above
+completed successfully and is independent of that hosted-run status.
+
+**Executed (verbatim, 2026-12-16):** committed and pushed the final command
+history update so the repository records the original fix commit and its
+verification.
+
+Working directory: repository root.
+
+```sh
+git add docs/COMMAND_HISTORY.md && git diff --cached --check && git commit -m "Record Angular CI fix verification" -m "Document the exact dependency audit, clean install, verification, and push commands." -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" && git push origin main
+```
+
+Result: the command-history update was committed and pushed to `main`.
