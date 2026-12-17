@@ -121,10 +121,11 @@ describe("RequestSocketServer Redis adapter", { skip: !integrationEnabled }, () 
   });
 
   after(async () => {
-    for (const client of clients ?? []) client.disconnect();
+    await Promise.all((clients ?? []).map(disconnect));
+    await Promise.all([firstRealtime?.close(), secondRealtime?.close()]);
     await Promise.all([
-      firstRealtime?.close(),
-      secondRealtime?.close(),
+      close(firstHttpServer),
+      close(secondHttpServer),
       close(jwksServer)
     ]);
   });
@@ -219,6 +220,17 @@ function connect(url: string, accessToken: string): Socket {
     reconnection: false,
     transports: ["websocket"]
   }).connect();
+}
+
+function disconnect(client: Socket): Promise<void> {
+  if (!client.connected) {
+    client.disconnect();
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    client.once("disconnect", () => resolve());
+    client.disconnect();
+  });
 }
 
 function waitForConnect(client: Socket): Promise<void> {

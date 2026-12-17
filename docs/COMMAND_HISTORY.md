@@ -2297,3 +2297,300 @@ git add docs/COMMAND_HISTORY.md && git diff --cached --check && git commit -m "R
 Result: the history update was committed and pushed successfully; the final
 `main` SHA and resulting workflow status are reported in the completion
 handoff.
+
+### Dependabot PR failures #16-#19
+
+**GitHub Actions evidence (GitHub API, not terminal commands, 2026-12-17):**
+reviewed Dependabot PRs [#16](https://github.com/kitbuddy/FlowOpsEnterprise/pull/16)
+through [#19](https://github.com/kitbuddy/FlowOpsEnterprise/pull/19), their
+changed manifests, and the associated CI runs. No PR was merged or closed.
+At review time, `main` was `48ae0c42407a4b223497726193d4b24786a4b391`, and the
+frontend manifest retained Angular framework/compiler packages at `21.2.27`,
+Angular build/CLI at `21.2.33`, and `zone.js` at `~0.15.0`.
+
+| PR | Update and CI evidence | Root cause and compatibility | Safe disposition |
+|---|---|---|---|
+| [#16](https://github.com/kitbuddy/FlowOpsEnterprise/pull/16), run [49971965836](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/49971965836) | `zone.js` 0.15.1 → 0.16.4. Backend, frontend, and workflow validation passed; Compose integration failed. | Angular 21's checked-in peer range accepts `zone.js ~0.15.0 || ~0.16.0`, so this update is compatible with Angular 21 and does not upgrade Angular. Compose failed in `src/realtime/request-socket.server.test.ts`: after the test hook ended, asynchronous activity raised `ERR_HTTP_HEADERS_SENT`. The failing suite is backend realtime infrastructure and the evidence does not implicate `zone.js`. | Keep as an Angular-21-compatible update, but do not merge until Compose passes on a rerun; fix/verify realtime test teardown if the failure recurs. |
+| [#17](https://github.com/kitbuddy/FlowOpsEnterprise/pull/17), run [49973492403](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/49973492403) | Grouped OpenTelemetry updates to instrumentation-express 0.74.1, instrumentation-http 0.302.0, instrumentation-ioredis 0.74.1, instrumentation-pg 0.79.1, and sdk-node 0.302.0. Backend failed at `npm ci`; frontend and workflow validation passed. | The lock/install failed with `ERESOLVE`: instrumentation-express 0.74.1 requires `@opentelemetry/api ^1.10.0`, but the root lock resolves 1.9.1. The OTel tree also contains older components with peer ranges below 1.10.0, so bumping only the API is not a verified fix. This PR is not install-compatible as submitted. | Do not merge as-is. Keep OTel changes coordinated as one reviewed dependency set; either retain the currently passing set or update every conflicting OTel peer together, regenerate the lockfile, and require clean `npm ci`, build, and backend tests. |
+| [#18](https://github.com/kitbuddy/FlowOpsEnterprise/pull/18), run [49973526164](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/49973526164) | Express 4.22.3 → 5.3.0. Backend failed; frontend and workflow validation passed; downstream jobs were skipped. | Express 5's default query parser treats `search[value]` as a literal query key, unlike the nested object produced by Express 4's extended parser. The existing malformed-search test (`?search%5Bvalue%5D=budget`) therefore reaches validation with no `search` value and returns 200 instead of 400. This is an API behavior regression, not an Angular dependency conflict. | Defer/close this major update until an explicit Express 5 migration preserves query validation. A fix should deliberately select the extended parser or reject unknown query keys, then add coverage for bracketed/repeated query parameters and rerun backend and integration tests. |
+| [#19](https://github.com/kitbuddy/FlowOpsEnterprise/pull/19), run [49973541183](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/49973541183) | ioredis 5.11.1 → 6.1.1. Backend, frontend, workflow validation, dependency review, and Compose integration passed; image build/scan failed. | The proposed ioredis version requires Node `>=20`, compatible with the project's Node 22 CI, and all non-image CI checks passed. The image scan failed under the then-current Trivy SARIF severity configuration; this is separate from application compatibility. The SARIF severity-filter correction subsequently passed on `main` in CI run 30 (recorded above). No failing ioredis API/test was identified. | Retain as a candidate, but do not merge until image build/scan is rerun against the corrected `main` workflow and passes. |
+
+**Recommended dependency policy (proposal only; not applied):** consider
+ignoring semver-major version updates for `express` and `ioredis` in the
+backend Dependabot `ignore` list so major migrations require explicit review.
+Keep the existing Angular-major restriction and Angular grouping unchanged.
+Keep OpenTelemetry dependencies grouped, but treat the group as coordinated
+only when lockfile installation and backend tests pass. Preserve security
+alerts and compatible security updates when implementing any ignore policy;
+verify its effect on security-update PRs before changing configuration. No
+application files or Dependabot rules were changed for this investigation.
+
+**Executed (verbatim, 2026-12-17):** extracted the OpenTelemetry install error
+from the downloaded Actions log.
+
+Working directory: repository root.
+
+```sh
+python3 -c 'import json; d=json.loads(open("/var/folders/5m/qrv2jyh92y30n7ndc_ns45_h0000gn/T/github-copilot-00jc6Q/1797525333913-copilot-tool-output-cf138d0bff8f48908846a6d3347e55c3.txt").readline()); lines=d["logs_content"].splitlines(); keys=("ERESOLVE", "npm error", "While resolving", "peer @opentelemetry", "Could not resolve dependency"); [print(line) for line in lines if any(key in line for key in keys)]'
+```
+
+Result: confirmed the instrumentation-express 0.74.1 versus API 1.9.1 peer
+conflict and the required `^1.10.0` peer range.
+
+**Executed (verbatim, 2026-12-17):** extracted the failing Compose test
+diagnostic for PR #16.
+
+Working directory: repository root.
+
+```sh
+python3 -c 'import json; d=json.loads(open("/var/folders/5m/qrv2jyh92y30n7ndc_ns45_h0000gn/T/github-copilot-00jc6Q/1797525334049-copilot-tool-output-8679aeeddb7d427c9b026e8b3341440c.txt").readline()); lines=d["logs_content"].splitlines(); matches=[i for i,line in enumerate(lines) if "not ok 10 - src/realtime/request-socket.server.test.ts" in line]; [(print("\n".join(lines[max(0,i-15):min(len(lines),i+55)]))) for i in matches]'
+```
+
+Result: the realtime test file failed after asynchronous activity from its
+`before` hook raised `ERR_HTTP_HEADERS_SENT`.
+
+**Executed (verbatim, 2026-12-17):** extracted the Express backend test
+assertion from the Actions log.
+
+Working directory: repository root.
+
+```sh
+python3 -c 'import json; d=json.loads(open("/var/folders/5m/qrv2jyh92y30n7ndc_ns45_h0000gn/T/github-copilot-00jc6Q/1797525334031-copilot-tool-output-136ab3aaca974efc8fea9ea1e41ca257.txt").readline()); lines=d["logs_content"].splitlines(); matches=[i for i,line in enumerate(lines) if "not ok 5 - rejects non-string and overlong search terms" in line]; [(print("\n".join(lines[max(0,i-12):min(len(lines),i+24)]))) for i in matches]'
+```
+
+Result: the test expected HTTP 400 and received HTTP 200 for a malformed
+search query.
+
+**Executed (verbatim, 2026-12-17):** inspected image-scan summary lines from
+the ioredis PR's Actions log.
+
+Working directory: repository root.
+
+```sh
+python3 -c 'import json; d=json.loads(open("/var/folders/5m/qrv2jyh92y30n7ndc_ns45_h0000gn/T/github-copilot-00jc6Q/1797525334079-copilot-tool-output-173cab3f28104a3bbbd56baf5e176888.txt").readline()); lines=d["logs_content"].splitlines(); keys=("Vulnerabilities", "Total:", "HIGH", "CRITICAL", "CVE-", "fixed", "Process completed", "Detected OS"); [print(line) for line in lines if any(key in line for key in keys)]'
+```
+
+Result: confirmed the scan used `HIGH,CRITICAL`, detected Alpine 3.25.1, and
+exited 1. This preliminary extraction did not establish a package-level
+finding; the detailed extraction below identified the SARIF configuration
+cause.
+
+**Executed (verbatim, 2026-12-17):** inspected Trivy's SARIF input and
+diagnostic lines from the ioredis PR's image-scan log.
+
+Working directory: repository root.
+
+```sh
+python3 -c 'import json; d=json.loads(open("/var/folders/5m/qrv2jyh92y30n7ndc_ns45_h0000gn/T/github-copilot-00jc6Q/1797525334079-copilot-tool-output-173cab3f28104a3bbbd56baf5e176888.txt").readline()); lines=d["logs_content"].splitlines(); keys=("limit-severities", "SARIF", "HIGH,CRITICAL", "Detected OS", "exit code", "CVE-"); matches=[i for i,line in enumerate(lines) if any(key in line for key in keys)]; [(print("--- lines {}-{} ---".format(max(0,i-5)+1,min(len(lines),i+9))), [print("{} {}".format(j+1,lines[j])) for j in range(max(0,i-5),min(len(lines),i+9))]) for i in matches]'
+```
+
+Result: the log showed `INPUT_LIMIT_SEVERITIES_FOR_SARIF` empty and
+`Building SARIF report with all severities`; therefore Trivy ignored the
+configured `HIGH,CRITICAL` threshold and failed on the old workflow's
+unfiltered results. This is the same SARIF configuration defect fixed on
+`main`; the PR's other checks, including backend tests and Compose, passed.
+It is not evidence of an ioredis runtime failure.
+
+**Executed (verbatim, 2026-12-17):** checked that the investigation had not
+modified application files and recorded the current revision.
+
+Working directory: repository root.
+
+```sh
+git status --short && git diff --stat && git rev-parse --short HEAD
+```
+
+Result: before this documentation update, the worktree was clean and `HEAD`
+was `48ae0c4`.
+
+**Executed (verbatim, 2026-12-17):** read the existing command-history ending
+before adding the investigation record.
+
+Working directory: repository root.
+
+```sh
+tail -n 180 docs/COMMAND_HISTORY.md
+```
+
+Result: confirmed the latest entry documented the successful main CI run
+before appending this investigation.
+
+**Executed (verbatim, 2026-12-17):** checked whitespace, diff summary, and
+the changed-file list after adding the PR investigation.
+
+Working directory: repository root.
+
+```sh
+git diff --check && git diff --stat && git status --short && git diff -- docs/COMMAND_HISTORY.md | tail -n 40
+```
+
+Result: `git diff --check` passed; only `docs/COMMAND_HISTORY.md` was modified
+with the investigation record.
+
+**Executed (verbatim, 2026-12-17):** performed the final documentation
+whitespace and worktree check.
+
+Working directory: repository root.
+
+```sh
+git diff --check && git diff --stat && git status --short
+```
+
+Result: `git diff --check` passed; only `docs/COMMAND_HISTORY.md` is modified
+(140 insertions).
+
+### Step 23 CI and Dependabot remediation
+
+**Root cause:** CI run [49971965836](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/49971965836)
+showed `ERR_HTTP_HEADERS_SENT` after the realtime test suite. Its `after` hook
+started disconnecting Socket.IO clients, closing both adapter-backed servers,
+and closing the JWKS HTTP server concurrently. This did not wait for client
+disconnect processing before shutting down the HTTP dependencies. The teardown
+now awaits every client disconnect, closes both Socket.IO servers/adapters,
+then closes both HTTP servers and the JWKS server.
+
+The backend Dependabot policy now ignores **version-update semver-major**
+updates for Express, retaining Express 4. The rule is scoped to version
+updates; the existing security-update policy remains available. Angular 21
+versions and the OpenTelemetry group are unchanged. No dependency PR has been
+merged.
+
+**Executed (verbatim, 2026-12-17):** checked repository state and available
+Node tooling before reproducing the test.
+
+Working directory: repository root.
+
+```sh
+git status --short && git branch --show-current && git rev-parse HEAD && git log -5 --oneline
+test -d backend/node_modules && echo 'backend node_modules present' || echo 'backend node_modules absent'
+node --version
+npm --version
+```
+
+Result: branch `main`, starting commit `48ae0c42407a4b223497726193d4b24786a4b391`,
+backend dependencies present, Node `v22.13.1`, npm `11.16.0`.
+
+**Executed (verbatim, 2026-12-17):** attempted an isolated integration-test
+run from the repository root; the relative test path was incorrect.
+
+Working directory: repository root.
+
+```sh
+RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 npx tsx --test src/realtime/request-socket.server.test.ts
+```
+
+Result: failed to find the test path. `npx` noted that it would fetch `tsx`;
+no project manifest or lockfile was changed. The corrected command below
+uses the already-installed backend executable and backend working directory.
+
+**Executed (verbatim, 2026-12-17):** reproduced the integration test against
+the running local Redis service from the backend directory.
+
+Working directory: `backend`.
+
+```sh
+RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 ./node_modules/.bin/tsx --test src/realtime/request-socket.server.test.ts
+```
+
+Result: four Redis-enabled Socket.IO tests passed, including authenticated
+two-instance event propagation and employee ownership isolation.
+
+**Executed (verbatim, 2026-12-17):** validated the Express major-version
+restriction and YAML syntax.
+
+Working directory: repository root.
+
+```sh
+ruby -e 'require "yaml"; config = YAML.load_file(".github/dependabot.yml"); backend = config.fetch("updates").find { |entry| entry.fetch("directory") == "/backend" }; abort "Express major ignore missing" unless backend.fetch("ignore").any? { |rule| rule.fetch("dependency-name") == "express" && rule.fetch("update-types").include?("version-update:semver-major") }; puts "Dependabot YAML and Express major restriction validated"' && git diff --check
+```
+
+Result: `Dependabot YAML and Express major restriction validated`; whitespace
+check passed.
+
+**Executed (verbatim, 2026-12-17):** reran the realtime integration tests
+five consecutive times with Redis enabled.
+
+Working directory: repository root.
+
+```sh
+cd backend && for run in 1 2 3 4 5; do printf '\nRedis-enabled realtime integration run %s/5\n' "$run"; RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 ./node_modules/.bin/tsx --test src/realtime/request-socket.server.test.ts || exit 1; done
+```
+
+Result: all five runs passed; each run reported four tests, zero failures,
+zero skips, and zero cancellations.
+
+**Executed (verbatim, 2026-12-17):** ran backend lint, build, and the standard
+unit/contract test suite.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend run lint
+npm --prefix backend run build
+npm --prefix backend test
+```
+
+Result: lint and TypeScript build passed; all 64 non-Compose backend tests
+passed.
+
+**Executed (verbatim, 2026-12-17):** captured the standard backend test
+summary.
+
+Working directory: `backend`.
+
+```sh
+npm test | tail -n 12
+```
+
+Result: 64 tests passed; zero failed or skipped.
+
+**Executed (verbatim, 2026-12-17):** validated Compose and rebuilt/started
+the API pair and consumer with required dependencies.
+
+Working directory: repository root.
+
+```sh
+docker compose config --quiet && docker compose --profile realtime-test up --build --wait --wait-timeout 360 -d api api-secondary consumer
+```
+
+Result: Compose configuration validated; API, secondary API, consumer,
+Redis, YugabyteDB, Kafka, and Keycloak reached healthy/running states.
+
+**Executed (verbatim, 2026-12-17):** verified migrations are repeatable and
+ran the complete backend suite with Redis integration enabled.
+
+Working directory: repository root.
+
+```sh
+docker compose exec -T api node dist/migrations/run.js && docker compose exec -T api node dist/migrations/run.js
+cd backend && RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 npm test
+```
+
+Result: both migration runs completed and skipped already-applied migrations;
+all 68 tests passed with zero failures, including the Redis-enabled realtime
+integration tests.
+
+**Executed (verbatim, 2026-12-17):** fetched `main` before committing.
+
+Working directory: repository root.
+
+```sh
+git fetch origin main && git rev-parse HEAD origin/main && git status --short
+```
+
+Result: local `main` matched `origin/main` at `48ae0c42407a4b223497726193d4b24786a4b391`.
+
+**Executed (verbatim, 2026-12-17):** checked the final documentation and
+code diff for whitespace errors and changed-file scope.
+
+Working directory: repository root.
+
+```sh
+git diff --check
+git diff --stat
+git status --short
+```
+
+Result: `git diff --check` passed; only the lifecycle fix, Dependabot policy,
+and this command-history file are changed. Hosted CI and PR branch update
+verification follow the push.
