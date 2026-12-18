@@ -3108,3 +3108,252 @@ git add docs/COMMAND_HISTORY.md && git diff --cached --check && git commit -m "R
 
 Result: the CI verification record was committed and pushed; the resulting
 documentation-only commit and workflow status are reported in the handoff.
+
+### Step 25 Production readiness review and architecture documentation
+
+**Executed (verbatim, 2026-12-17):** confirmed the starting branch, commit,
+worktree state and existing documentation inventory.
+
+Working directory: repository root.
+
+```sh
+git status --short --branch && git rev-parse HEAD && git log -1 --oneline && find docs -maxdepth 2 -type f | sort
+```
+
+Result: started on clean `main` at `638d40cdf61cb1a9d5b5b8a775af69ae01b33c2e`.
+The existing documentation included `docs/COMMAND_HISTORY.md` and
+`docs/PERFORMANCE_TESTING.md`; Step 25 architecture, readiness, operations,
+release, interview and ADR deliverables did not exist.
+
+**Executed (verbatim, 2026-12-17):** checked local workflow-linter availability
+and health of the running Compose environment.
+
+Working directory: repository root.
+
+```sh
+command -v actionlint || true; docker compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'
+```
+
+Result: local `actionlint` was unavailable. The Compose stack's API instances,
+Kafka, Keycloak, Redis and YugabyteDB reported healthy; other services were
+running without a health status. Hosted CI remains responsible for its
+`actionlint` job.
+
+**Executed (verbatim, 2026-12-17):** ran the backend lint, build and standard
+regression suite.
+
+Working directory: repository root.
+
+```sh
+npm --prefix backend run lint && npm --prefix backend run build && npm --prefix backend test
+```
+
+Result: lint and TypeScript build passed; all 64 backend tests passed.
+
+**Executed (verbatim, 2026-12-17):** ran the frontend lint, production build
+and regression suite.
+
+Working directory: repository root.
+
+```sh
+npm --prefix frontend run lint && npm --prefix frontend run build && npm --prefix frontend test
+```
+
+Result: lint and build passed; all 24 frontend tests passed.
+
+**Executed (verbatim, 2026-12-17):** validated Compose and parsed the CI,
+deployment-handoff and Dependabot YAML files.
+
+Working directory: repository root.
+
+```sh
+docker compose config --quiet && ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f); puts "valid YAML: #{f}" }' .github/workflows/ci.yml .github/workflows/deploy-reusable.yml .github/dependabot.yml
+```
+
+Result: Compose validation and YAML parsing passed for all three files.
+`actionlint` was not installed locally; hosted workflow validation is the
+authoritative actionlint check.
+
+**Executed (verbatim, 2026-12-17):** ran the Redis-enabled backend suite once
+before the concise repeat used to capture both suite totals.
+
+Working directory: repository root.
+
+```sh
+RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 npm --prefix backend test
+```
+
+Result: command exited successfully. Its verbose TAP output was truncated by
+the terminal interface; the subsequent concise run recorded 68 passing tests.
+
+**Executed (verbatim, 2026-12-17):** ran the standard and Redis-enabled
+backend suites and captured concise test summaries.
+
+Working directory: repository root.
+
+```sh
+set -o pipefail && npm --prefix backend test 2>&1 | tail -n 12 && RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 npm --prefix backend test 2>&1 | tail -n 12
+```
+
+Result: standard suite passed 64/64 tests; Redis-enabled suite passed 68/68.
+Both had zero failures, cancellations or skipped tests.
+
+**Executed (verbatim, 2026-12-17):** checked local Markdown links and patch
+whitespace after creating the new documentation.
+
+Working directory: repository root.
+
+````sh
+python3 - <<'PY'
+from pathlib import Path
+import re
+files = [Path('README.md'), *Path('docs').rglob('*.md')]
+errors = []
+for file in files:
+    text = file.read_text()
+    if text.count('```mermaid') != text.count('```') - text.count('```mermaid') - text.count('```sh') - text.count('```promql'):
+        pass
+    for target in re.findall(r'\[[^]]*\]\(([^)]+)\)', text):
+        target = target.split('#', 1)[0]
+        if not target or '://' in target or target.startswith('mailto:'):
+            continue
+        resolved = (file.parent / target).resolve()
+        if not resolved.exists():
+            errors.append(f'{file}: missing link target {target}')
+if errors:
+    print('\n'.join(errors))
+    raise SystemExit(1)
+print(f'Validated local Markdown links in {len(files)} files')
+PY
+
+git diff --check && git status --short --branch
+````
+
+Result: local Markdown links in 18 files resolved and `git diff --check`
+passed. The regression build updated two tracked Angular cache artifacts;
+these generated files were restored in the cleanup command below.
+
+**Executed (verbatim, 2026-12-17):** restored test-generated frontend cache
+changes, verified the dependency majors, and checked remaining worktree scope.
+
+Working directory: repository root.
+
+```sh
+git restore -- frontend/.angular/cache/21.2.33/flowops-web/angular-compiler.db-lock frontend/.angular/cache/21.2.33/flowops-web/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/results.json && npm ls @angular/core --prefix frontend && npm ls express --prefix backend && git status --short --branch
+```
+
+Result: the generated cache changes were removed. The installed frontend
+resolved Angular `21.2.27` (with Angular build `21.2.33`) and the backend
+resolved Express `4.22.3`; no application dependency files were changed.
+
+**GitHub API evidence (not terminal commands, 2026-12-17):** the open
+Dependabot PRs observed were #16 (`zone.js`), #17 (grouped OpenTelemetry),
+#19 (`ioredis` 6.1.1) and #20 (`ioredis` 6.2.0). PR #18 (Express 5) was
+closed. No PR was merged or modified during Step 25. Prior verified findings
+and resolutions are preserved above in the Step 23 investigation and CI
+records; this review documents them in `docs/INTERVIEW_QA.md`,
+`docs/RELEASE_STRATEGY.md` and the relevant ADRs.
+
+**Implementation status:** created `docs/ARCHITECTURE.md`,
+`docs/PRODUCTION_READINESS.md`, `docs/OPERATIONS_RUNBOOK.md`,
+`docs/RELEASE_STRATEGY.md`, `docs/INTERVIEW_QA.md` and nine records under
+`docs/adr/`; linked the material from `README.md`. These documents explicitly
+separate the local implementation from AWS/release proposals and do not claim
+production readiness. Performance figures and limits are copied from verified
+Step 24 results; no P99, throughput, cache ratio or 100/200-VU result was
+fabricated.
+
+**Executed (verbatim, 2026-12-17):** performed a fence-aware local Markdown
+link/code-fence check, validated Compose and the workflow/Dependabot YAML, and
+checked whitespace and changed-file scope.
+
+Working directory: repository root.
+
+````sh
+set -e
+python3 - <<'PY'
+from pathlib import Path
+import re
+files = [Path('README.md'), *Path('docs').rglob('*.md')]
+errors = []
+for file in files:
+    lines = file.read_text().splitlines()
+    fence = None
+    for number, line in enumerate(lines, 1):
+        match = re.match(r'^\s*(`{3,}|~{3,})', line)
+        if not match:
+            continue
+        marker = match.group(1)
+        if fence is None:
+            fence = (marker[0], len(marker), number)
+        elif marker[0] == fence[0] and len(marker) >= fence[1]:
+            fence = None
+    if fence:
+        errors.append(f'{file}:{fence[2]}: unclosed fenced code block')
+    text = '\n'.join(lines)
+    for target in re.findall(r'\[[^]]*\]\(([^)]+)\)', text):
+        target = target.split('#', 1)[0]
+        if not target or '://' in target or target.startswith('mailto:'):
+            continue
+        if not (file.parent / target).resolve().exists():
+            errors.append(f'{file}: missing link target {target}')
+if errors:
+    print('\n'.join(errors))
+    raise SystemExit(1)
+print(f'Validated local links and fenced blocks in {len(files)} Markdown files')
+PY
+docker compose config --quiet
+ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f); puts "valid YAML: #{f}" }' .github/workflows/ci.yml .github/workflows/deploy-reusable.yml .github/dependabot.yml
+git diff --check
+git status --short --branch
+git diff --stat
+````
+
+Result: local links and fenced code blocks in 18 Markdown files passed;
+Compose configuration and all three YAML files parsed; `git diff --check`
+passed. A preceding raw marker-count attempt flagged the literal backticks
+inside the recorded Python example as an apparent fence imbalance. The
+example's outer fence was changed to four backticks, and the fence-aware
+validation above passed.
+
+**Executed (verbatim, 2026-12-17):** staged the documentation deliverables and
+ran the staged whitespace check; the check found two trailing spaces on
+intentional date-line Markdown hard breaks.
+
+Working directory: repository root.
+
+```sh
+git add README.md docs/ARCHITECTURE.md docs/PRODUCTION_READINESS.md docs/OPERATIONS_RUNBOOK.md docs/RELEASE_STRATEGY.md docs/INTERVIEW_QA.md docs/COMMAND_HISTORY.md docs/adr && git diff --cached --check && git diff --cached --stat && git status --short --branch
+```
+
+Result: staging succeeded but `git diff --cached --check` exited with status
+2 for trailing whitespace in `docs/ARCHITECTURE.md` and
+`docs/PRODUCTION_READINESS.md` review-date lines. The trailing spaces were
+removed; the staged checks are rerun before commit.
+
+**Executed (verbatim, 2026-12-17):** restaged the Step 25 deliverables and
+confirmed the staged diff is whitespace-clean.
+
+Working directory: repository root.
+
+```sh
+git add README.md docs/ARCHITECTURE.md docs/PRODUCTION_READINESS.md docs/OPERATIONS_RUNBOOK.md docs/RELEASE_STRATEGY.md docs/INTERVIEW_QA.md docs/COMMAND_HISTORY.md docs/adr && git diff --cached --check && git diff --cached --stat && git status --short --branch
+```
+
+Result: staged whitespace validation passed; 17 files contain 1,401 insertions.
+
+The final documentation commit and hosted workflow result are recorded below
+after commit and CI completion.
+
+**Executed (verbatim, 2026-12-17):** staged, whitespace-checked, committed
+and pushed the Step 25 documentation to `main`.
+
+Working directory: repository root.
+
+```sh
+git add README.md docs/ARCHITECTURE.md docs/PRODUCTION_READINESS.md docs/OPERATIONS_RUNBOOK.md docs/RELEASE_STRATEGY.md docs/INTERVIEW_QA.md docs/COMMAND_HISTORY.md docs/adr && git diff --cached --check && git commit -m "Document production readiness and architecture" -m "Add architecture diagrams, readiness assessment, operations and release guidance, interview Q&A, and ADRs." -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" && git push origin main && git status --short --branch
+```
+
+Result: the Step 25 documentation commit was pushed to `main`; the resulting
+SHA and hosted workflow verification are checked separately and reported in
+the completion handoff.

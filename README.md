@@ -4,6 +4,25 @@ FlowOps Enterprise is a local-development monorepo with an Angular frontend, a
 Node.js/TypeScript API, and a Docker Compose environment for shared
 infrastructure.
 
+## Architecture, operations, and readiness
+
+The comprehensive architecture review, implemented-versus-proposed diagrams,
+and system boundaries are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+The current production-readiness gaps and release gates are in
+[`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md). Use the
+[`operations runbook`](docs/OPERATIONS_RUNBOOK.md) for safe diagnostics and
+the [`release strategy`](docs/RELEASE_STRATEGY.md) for branch, QA/staging,
+approval, rollback, and post-deployment recommendations. The
+[`senior-level interview Q&A`](docs/INTERVIEW_QA.md) and
+[`architecture decision records`](docs/adr/README.md) explain implementation
+choices and verified troubleshooting history.
+
+The repository is **not declared production-ready**: it has local Compose
+validation and passing CI, but no verified production HA, backup/restore,
+protected deployment, alert routing, or unconstrained capacity evidence. AWS
+components in the architecture documentation are proposed only; no AWS
+resources have been provisioned.
+
 ## Architecture
 
 ```text
