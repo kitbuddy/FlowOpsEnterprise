@@ -9,21 +9,21 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@angular/common": "21.2.27",
-    "@angular/compiler": "21.2.27",
-    "@angular/core": "21.2.27",
-    "@angular/forms": "21.2.27",
-    "@angular/platform-browser": "21.2.27",
+    "@angular/common": "21.2.28",
+    "@angular/compiler": "21.2.28",
+    "@angular/core": "21.2.28",
+    "@angular/forms": "21.2.28",
+    "@angular/platform-browser": "21.2.28",
     "angular-auth-oidc-client": "^22.0.3",
     "rxjs": "~7.8.1",
     "socket.io-client": "^4.8.4",
     "tslib": "^2.8.1",
-    "zone.js": "~0.15.0"
+    "zone.js": "~0.16.4"
   },
   "devDependencies": {
-    "@angular/build": "21.2.33",
-    "@angular/cli": "21.2.33",
-    "@angular/compiler-cli": "21.2.27",
+    "@angular/build": "21.2.34",
+    "@angular/cli": "21.2.34",
+    "@angular/compiler-cli": "21.2.28",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
     "angular-eslint": "21.4.0",
