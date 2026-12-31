@@ -3604,3 +3604,44 @@ frontend Docker image built; Compose and whitespace validation passed. The
 frontend high-severity audit exited successfully with only moderate findings
 reported (21). `gh` is not installed in this environment; GitHub-hosted CI is
 checked using the GitHub Actions integration after push.
+
+The first in-place lockfile refresh attempts returned `ERESOLVE` because the
+existing lock still contained Angular 21.2.27 packages with exact peer
+requirements. A clean lockfile was generated from the updated manifest in an
+isolated directory; no peer-check bypass was used. The generated lockfile
+passed `npm ci` and the regression checks above.
+
+**Executed (verbatim, 2026-12-31):** staged, checked, committed and pushed
+the verified frontend remediation and its history.
+
+Working directory: repository root.
+
+```sh
+git add frontend/package.json frontend/package-lock.json docs/COMMAND_HISTORY.md && git diff --cached --check && git commit -m "Fix frontend audit findings on Angular 21" -m "Align Angular framework and tooling patch versions, update patched test dependencies, and retain the high-severity audit gate." -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" && git push origin main && git status --short --branch
+```
+
+Result: pushed commit `192067836bbc0be34ae9bbedfc0fbef1b722f9c9` to `main`;
+it triggered FlowOps CI run #50
+(https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/53010927477).
+The run completed successfully. Workflow validation, backend, frontend
+(including the high-severity audit), Compose integration (migrations, k6
+smoke, API contract/authentication/realtime tests), and backend/frontend image
+build and scans all passed. Dependency review was skipped for this push event.
+
+**Executed (verbatim, 2026-12-31):** checked the completed run's local history
+diff before pushing its final verification record.
+
+Working directory: repository root.
+
+```sh
+git diff --check && git status --short --branch && git diff --stat
+```
+
+**Executed (verbatim, 2026-12-31):** committed and pushed the completed run
+status to the command history.
+
+Working directory: repository root.
+
+```sh
+git add docs/COMMAND_HISTORY.md && git diff --cached --check && git commit -m "Record CI verification for frontend audit fix" -m "Document successful backend, frontend, Compose integration, and image scan results." -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" && git push origin main && git status --short --branch
+```
