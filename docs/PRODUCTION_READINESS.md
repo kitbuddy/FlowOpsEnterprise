@@ -79,6 +79,7 @@ The 100-VU and 200-VU scenarios are configured but were not executed.
 | P1 | No proven backups, alert delivery, RPO/RTO, or on-call process. | Implement and rehearse operational controls before release approval. |
 | P2 | Cache and DB resource observability is incomplete. | Add DB pool/query and resource telemetry with cardinality-safe labels and alerts. |
 | P2 | API endpoint configuration in frontend defaults to localhost. | Externalize environment-specific API/socket origins and test production bundles. |
+| P2 | Backend container uses the moving `node:22-alpine` tag. | The runtime build upgrades OS packages and CI scans the built image, but production release images should be pinned by digest and promoted immutably. |
 
 Passing CI is evidence that the checked pipeline passed for that commit; it is
 not evidence that the application meets production availability, security,

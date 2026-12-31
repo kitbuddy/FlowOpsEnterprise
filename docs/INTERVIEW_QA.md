@@ -147,6 +147,13 @@ failed the scan despite the intended HIGH/CRITICAL gate. Setting
 without disabling scanning or suppressing the finding. Both image scans passed
 after correction.
 
+A later scan caught separate, real HIGH findings: Alpine BusyBox-family
+packages at `1.38.0-r9` and the transitive Socket.IO dependency `ws@8.23.3`.
+The runtime image now upgrades Alpine packages during build and the compatible
+lockfile resolves `ws@8.23.4`. A local Trivy 0.70.0 scan then reported zero
+HIGH/CRITICAL findings. This local verification does not replace the required
+hosted scan of the pushed image.
+
 ### 17. How did CI validate the Step 24 performance work?
 
 The Compose integration job started the real local service dependencies and

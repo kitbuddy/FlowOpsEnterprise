@@ -3357,3 +3357,171 @@ git add README.md docs/ARCHITECTURE.md docs/PRODUCTION_READINESS.md docs/OPERATI
 Result: the Step 25 documentation commit was pushed to `main`; the resulting
 SHA and hosted workflow verification are checked separately and reported in
 the completion handoff.
+
+#### Hosted Trivy finding and remediation
+
+**GitHub Actions evidence (GitHub API, not terminal commands, 2026-12-18):**
+run [#45](https://github.com/kitbuddy/FlowOpsEnterprise/actions/runs/50224071653)
+for documentation commit `43a2b4d60b11102c007ca7c3c4342d8df6a90a7a` failed
+only in **Image build and scan**. Backend, frontend, workflow validation and
+Compose integration (including migrations, k6 smoke, contract/auth and
+realtime tests) passed. Both Docker images built, but the backend Trivy scan
+failed and the frontend scan was skipped. The scan results were uploaded to
+code scanning; the action log itself omitted the vulnerability table because
+it ran in SARIF mode.
+
+The current backend image was rebuilt and reproduced locally with Trivy
+0.70.0. The findings were three HIGH Alpine findings (`busybox`, `busybox-binsh`
+and `ssl_client`) for `CVE-2026-124747`, installed at `1.38.0-r9` with fix
+`1.38.0-r12`, and two HIGH Node.js findings in `ws@8.23.3`
+(`CVE-2026-162250` and `CVE-2026-162251`, fixed in `ws@8.23.4`). This is a
+new finding set and distinct from the earlier SARIF severity-filter issue
+documented above.
+
+Remediation retains the HIGH/CRITICAL scan gate and changes only the backend
+runtime image and lockfile: the runtime Docker stage runs `apk upgrade
+--no-cache`, which in the reproduced build advanced BusyBox packages to
+`1.38.0-r13`; `npm update ws --prefix backend` updated the compatible
+transitive lock entry to `8.23.4` without changing `package.json`. The local
+Trivy scan passed with zero HIGH or CRITICAL findings. No Angular 21 or
+Express 4 dependency was changed.
+
+**Executed (verbatim, 2026-12-18):** checked for available local scan tooling
+and inspected the current dependency chain.
+
+Working directory: repository root.
+
+```sh
+command -v gh || true; command -v trivy || true; docker image ls --format '{{.Repository}}:{{.Tag}}' | head -n 20
+npm ls ws --prefix backend && npm explain ws --prefix backend && npm view ws version
+```
+
+Result: neither `gh` nor `trivy` was installed on the host. The backend
+dependency chain showed `ws@8.23.3` shared by Socket.IO server, client and
+adapter, all with compatible `^8.23.0` ranges; npm reported patched
+`ws@8.23.4`.
+
+**Executed (verbatim, 2026-12-18):** updated only the lockfile's compatible
+transitive `ws` version and checked the resolved tree.
+
+Working directory: repository root.
+
+```sh
+npm update ws --prefix backend && npm ls ws --prefix backend
+```
+
+Result: `ws@8.23.4` resolved for all three Socket.IO dependency paths;
+`backend/package.json` was unchanged. npm reported two moderate dependency
+audit findings; no audit bypass was used.
+
+**Executed (verbatim, 2026-12-18):** added a runtime OS package refresh to
+the backend image, rebuilt with the latest `node:22-alpine` tag, and performed
+the initial local scan command.
+
+Working directory: repository root.
+
+```sh
+docker build --pull --tag flowops-api:step25-trivy-review ./backend && docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.70.0 image --ignore-unfixed --severity HIGH,CRITICAL flowops-api:step25-trivy-review
+```
+
+Result: Docker build succeeded and confirmed the Alpine updates, including
+BusyBox `1.38.0-r13`. The combined shell command exited 1 because the later
+scan output was piped through a grep that found no matching summary lines;
+this first pipeline result alone was therefore inconclusive. The findings
+were confirmed in the output and the scan was rerun independently below.
+
+**Executed (verbatim, 2026-12-18):** independently rescanned the rebuilt
+backend image using the same HIGH/CRITICAL threshold and a failing exit code.
+
+Working directory: repository root.
+
+```sh
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.70.0 image --quiet --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 flowops-api:step25-trivy-fixed
+```
+
+Result: exit code 0; Trivy reported zero Alpine and zero Node.js HIGH/CRITICAL
+vulnerabilities for the rebuilt image.
+
+**Executed (verbatim, 2026-12-18):** ran backend lint, build, standard tests
+and Redis-enabled realtime integration tests after the lockfile and image
+changes.
+
+Working directory: repository root.
+
+```sh
+set -o pipefail && npm --prefix backend run lint && npm --prefix backend run build && npm --prefix backend test 2>&1 | tail -n 12 && RUN_REALTIME_INTEGRATION_TESTS=1 REDIS_URL=redis://localhost:6379 npm --prefix backend test 2>&1 | tail -n 12
+```
+
+Result: lint and build passed; standard backend suite passed 64/64 tests and
+Redis-enabled suite passed 68/68, with no failures, cancellations or skips.
+
+**Executed (verbatim, 2026-12-18):** verified the patched dependency, Compose
+configuration and whitespace.
+
+Working directory: repository root.
+
+```sh
+npm ls ws --prefix backend && git diff --check && docker compose config --quiet
+```
+
+Result: all Socket.IO paths resolve to `ws@8.23.4`; Compose validation and
+`git diff --check` passed.
+
+The remediation and this CI investigation are committed and pushed below.
+
+**Executed (verbatim, 2026-12-18):** validated local Markdown links/fences,
+whitespace and final remediation diff scope.
+
+Working directory: repository root.
+
+```sh
+set -e
+python3 - <<'PY'
+from pathlib import Path
+import re
+files = [Path('README.md'), *Path('docs').rglob('*.md')]
+errors = []
+for file in files:
+    lines = file.read_text().splitlines()
+    fence = None
+    for number, line in enumerate(lines, 1):
+        match = re.match(r'^\s*(`{3,}|~{3,})', line)
+        if match:
+            marker = match.group(1)
+            if fence is None:
+                fence = (marker[0], len(marker), number)
+            elif marker[0] == fence[0] and len(marker) >= fence[1]:
+                fence = None
+    if fence:
+        errors.append(f'{file}:{fence[2]}: unclosed code fence')
+    for target in re.findall(r'\[[^]]*\]\(([^)]+)\)', file.read_text()):
+        target = target.split('#', 1)[0]
+        if target and '://' not in target and not target.startswith('mailto:') and not (file.parent / target).resolve().exists():
+            errors.append(f'{file}: missing {target}')
+if errors:
+    print('\n'.join(errors))
+    raise SystemExit(1)
+print(f'Validated local links and fences in {len(files)} Markdown files')
+PY
+git diff --check
+git status --short --branch
+git diff --stat
+git diff -- backend/Dockerfile backend/package-lock.json docs/PRODUCTION_READINESS.md docs/INTERVIEW_QA.md | head -n 180
+```
+
+Result: local Markdown links and fences in 18 files passed; whitespace
+validation passed. The diff contains only the backend runtime package update,
+its compatible `ws` lockfile patch, command history and related security
+documentation.
+
+**Executed (verbatim, 2026-12-18):** staged, checked, committed and pushed the
+Trivy remediation and its verified history to `main`.
+
+Working directory: repository root.
+
+```sh
+git add backend/Dockerfile backend/package-lock.json docs/COMMAND_HISTORY.md docs/INTERVIEW_QA.md docs/PRODUCTION_READINESS.md && git diff --cached --check && git commit -m "Fix backend image security findings" -m "Upgrade runtime Alpine packages and resolve the patched ws release while retaining Trivy security gates." -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" && git push origin main && git status --short --branch
+```
+
+Result: the security remediation and investigation record were pushed to
+`main`; hosted CI for the remediation commit is verified below.

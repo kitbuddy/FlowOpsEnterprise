@@ -12,6 +12,7 @@ FROM node:22-alpine AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production
+RUN apk upgrade --no-cache
 COPY package*.json ./
 RUN npm ci --omit=dev \
     && npm pkg delete devDependencies \
