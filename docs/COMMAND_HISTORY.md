@@ -3525,3 +3525,82 @@ git add backend/Dockerfile backend/package-lock.json docs/COMMAND_HISTORY.md doc
 
 Result: the security remediation and investigation record were pushed to
 `main`; hosted CI for the remediation commit is verified below.
+
+## Frontend audit remediation after hosted CI run #49
+
+**Executed (verbatim, 2026-12-31):** investigated Angular 21 patch releases,
+security fixes and runtime compatibility after run #49 failed the frontend
+`npm audit --audit-level=high` gate. The initial non-forced audit update
+patched semver-compatible dependencies, including `ws@8.23.4`, but left six
+high-severity findings in the Angular critical-CSS dependency tree and
+jsdom/parse5. npm's suggested automatic fix required Angular 22; that fix was
+not applied.
+
+The Angular build 21.2.33 dependency pinned `beasties@0.4.1` and vulnerable
+CSS/HTML parser dependencies. The compatible remediation updates the Angular
+framework/compiler packages to 21.2.28 and build/CLI packages to 21.2.34,
+overrides the build's Beasties dependency with 0.5.7, and updates jsdom to its
+patched 27.x line. Angular remained on 21 and no force or legacy-peer-deps
+option was used. Clean installation, Angular build, Docker build, lint and all
+24 frontend tests passed. The high-severity audit gate now passes; npm still
+reports 21 moderate findings in transitive CLI/tooling dependencies, so this
+does not mean the dependency tree is vulnerability-free.
+
+**Executed (verbatim, 2026-12-31):** confirmed available package releases and
+the audit state.
+
+Working directory: repository root.
+
+```sh
+npm view @angular/build@21 version --json && npm view @angular/cli@21 version --json && npm view @angular/compiler-cli@21 version --json && npm view beasties@0.5.0 engines dependencies --json && npm view beasties@0.5.7 engines dependencies --json
+npm view @angular/build@21.2.34 dependencies --json && npm view @angular/build@21.2.34 peerDependencies --json && npm view @angular/build@21.2.34 engines --json && npm view angular-auth-oidc-client@22.0.3 peerDependencies --json
+npm audit fix --prefix frontend
+git status --short && git branch --show-current && git rev-parse HEAD && npm --version && node --version
+git status --short && git diff --stat && npm ls @angular/core @angular/build @angular/cli @angular/compiler-cli jsdom ws beasties css-select css-what domutils parse5 glob minimatch semver --prefix frontend --all
+npm view jsdom@27.2.0 engines dependencies --json && npm view parse5 version && npm view glob version && npm view minimatch version && npm view semver version && npm view domutils version && npm view css-select version
+npm audit --prefix frontend --audit-level=high --json > /tmp/flowops-frontend-audit.json; node -e 'const a=require("/tmp/flowops-frontend-audit.json"); console.log(JSON.stringify({metadata:a.metadata.vulnerabilities, high:Object.entries(a.vulnerabilities||{}).filter(([,v])=>v.severity==="high").map(([name,v])=>({name,range:v.range,fixAvailable:v.fixAvailable,via:v.via.map(x=>typeof x==="string"?x:x.title)}))},null,2))'
+npm view beasties@0.4.1 dependencies --json && npm view beasties@0.5.7 readme | sed -n '1,100p' && npm view jsdom@27.2.0 version engines
+npm view hookified@3.3.1 engines --json && npm view hookified@3.2.0 engines --json && npm view jsdom@27.1.0 dependencies --json
+npm install --package-lock-only --prefix frontend
+npm install --prefix frontend --save-exact @angular/common@21.2.28 @angular/compiler@21.2.28 @angular/core@21.2.28 @angular/forms@21.2.28 @angular/platform-browser@21.2.28 @angular/build@21.2.34 @angular/cli@21.2.34 @angular/compiler-cli@21.2.28 jsdom@27.2.0
+test ! -e /tmp/flowops-frontend-lock-step25 && mkdir /tmp/flowops-frontend-lock-step25 && cp frontend/package.json /tmp/flowops-frontend-lock-step25/package.json && npm install --package-lock-only --prefix /tmp/flowops-frontend-lock-step25
+node -e 'const l=require("/tmp/flowops-frontend-lock-step25/package-lock.json"); console.log(l.lockfileVersion, Object.keys(l.packages).slice(0,15)); console.log(Object.keys(l.packages).filter(k=>/beasties|angular\/core/.test(k)).slice(0,20));'
+test ! -e .frontend-lockgen-step25 && mkdir .frontend-lockgen-step25 && cp frontend/package.json .frontend-lockgen-step25/package.json && npm install --package-lock-only --prefix .frontend-lockgen-step25 && node -e 'const l=require("./.frontend-lockgen-step25/package-lock.json"); console.log(Object.keys(l.packages).filter(k=>k.includes("node_modules/@angular/core")||k.includes("node_modules/beasties")));'
+node -e 'const l=require("./.frontend-lockgen-step25/package-lock.json"); for (const n of ["@angular/core","@angular/build","@angular/cli","@angular/compiler-cli","beasties","jsdom","parse5","hookified","hashery","domutils","css-select","css-what"]) { const p=l.packages[`node_modules/${n}`]; console.log(n, p && p.version, p && JSON.stringify(p.engines||{})); } for(const [k,p] of Object.entries(l.packages)) if(k.includes("node_modules/hookified")||k.includes("node_modules/hashery")) console.log(k,p.version);'
+cp .frontend-lockgen-step25/package-lock.json frontend/package-lock.json && npm ci --prefix frontend
+npm run lint --prefix frontend
+npm run build --prefix frontend
+npm test --prefix frontend -- --watch=false
+npm audit --prefix frontend --audit-level=high && npm ls @angular/core @angular/build @angular/cli @angular/compiler-cli jsdom beasties domutils css-select css-what parse5 ws --prefix frontend
+npm --prefix backend run lint && npm --prefix backend run build && npm --prefix backend test
+docker build -t flowops-web:step25-audit-fixed frontend
+docker compose config --quiet && git diff --check
+git remote -v && gh --version
+tail -n 25 /var/folders/5m/qrv2jyh92y30n7ndc_ns45_h0000gn/T/github-copilot-00jc6Q/1798738666798-copilot-tool-output-47729-68d79cf2-37c2-43bb-8cd8-09da53d255be.txt
+python3 - <<'PY'
+import json, subprocess
+from pathlib import Path
+old = json.loads(subprocess.check_output(['git', 'show', 'HEAD:frontend/package-lock.json']))['packages']
+new = json.loads(Path('frontend/package-lock.json').read_text())['packages']
+changed = [(k, old.get(k, {}).get('version'), new.get(k, {}).get('version')) for k in old.keys() | new.keys() if old.get(k, {}).get('version') != new.get(k, {}).get('version')]
+print(f'package entries changed: {len(changed)} (added/deleted/version changed)')
+for entry in changed[:100]: print(*entry, sep=' | ')
+PY
+test ! -e .frontend-lockgen-min && mkdir .frontend-lockgen-min && cp frontend/package.json .frontend-lockgen-min/package.json && git show HEAD:frontend/package-lock.json > .frontend-lockgen-min/package-lock.json && npm install --package-lock-only --prefix .frontend-lockgen-min
+python3 - <<'PY'
+import json
+from pathlib import Path
+p=json.loads(Path('frontend/package-lock.json').read_text())['packages']
+for name in ['node_modules/@angular/core','node_modules/@angular/build','node_modules/@angular/cli','node_modules/@angular/compiler-cli','node_modules/jsdom','node_modules/beasties','node_modules/ws']:
+ print(name.rsplit('/',1)[-1], p[name]['version'])
+PY
+npm audit --prefix frontend --audit-level=high > /tmp/flowops-audit-verified.txt 2>&1; status=$?; tail -n 12 /tmp/flowops-audit-verified.txt; exit $status
+ls -ld .frontend-lockgen-step25 .frontend-lockgen-min frontend/.angular/cache/21.2.34 /tmp/flowops-frontend-lock-step25 /tmp/flowops-audit-verified.txt /tmp/flowops-frontend-audit.json && git restore -- frontend/.angular/cache/21.2.33/flowops-web/.tsbuildinfo frontend/.angular/cache/21.2.33/flowops-web/angular-compiler.db frontend/.angular/cache/21.2.33/flowops-web/angular-compiler.db-lock frontend/.angular/cache/21.2.33/flowops-web/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/results.json && rm -r .frontend-lockgen-step25 .frontend-lockgen-min frontend/.angular/cache/21.2.34 /tmp/flowops-frontend-lock-step25 && rm -f /tmp/flowops-audit-verified.txt /tmp/flowops-frontend-audit.json && git status --short
+```
+
+Results: `npm ci` installed 573 packages successfully; Angular lint/build and
+24/24 frontend tests passed; backend lint/build and 64/64 tests passed; the
+frontend Docker image built; Compose and whitespace validation passed. The
+frontend high-severity audit exited successfully with only moderate findings
+reported (21). `gh` is not installed in this environment; GitHub-hosted CI is
+checked using the GitHub Actions integration after push.
